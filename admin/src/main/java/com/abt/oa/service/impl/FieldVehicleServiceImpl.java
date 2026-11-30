@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class FieldVehicleServiceImpl implements FieldVehicleService {
     public static final String MANAGER_AUTHORITY = "JS_OA_FIELD_VEHICLE_MANAGER";
+    public static final String MANAGED_EDIT_AUTHORITY = "JS_OA_FIELD_VEHICLE_MANAGED_EDIT";
     private static final int IN_BATCH_SIZE = 500;
     private static final String CAR_ENABLED = "1";
     private static final String CAR_BUSY = "1";
@@ -232,6 +233,118 @@ public class FieldVehicleServiceImpl implements FieldVehicleService {
             log.info("修改野外用车资料 id={}, userId={}", record.getId(), user.getId());
             return detail(record);
         });
+    }
+
+    /** 与派车、还车按同一顺序加锁，保证校验时同车相邻记录的里程稳定。 */
+    @Override
+    public FieldVehicleDetailVO updateManaged(FieldVehicleManagedUpdateRequest form) {
+        UserView user = currentUser();
+        if (!hasAuthority(MANAGED_EDIT_AUTHORITY)) {
+            throw new AccessDeniedException("无野外用车管理权限");
+        }
+        validate(form, Default.class, ValidateGroup.Apply.class);
+        return write(() -> {
+            String id = requiredId(form.getId());
+            String carId = records.findCarId(id)
+                    .orElseThrow(() -> new BusinessException("用车记录不存在或尚未正式派车"));
+            lockedCar(carId);
+            FieldVehicleUse record = lockedRecord(id);
+            if (!canManageStatus(record)) {
+                throw new BusinessException("仅使用中或已结束的用车记录允许管理更正");
+            }
+            if (!carId.equals(record.getCarId())) {
+                throw new BusinessException("用车车辆已变化，请刷新后重试");
+            }
+            boolean finished = isStatus(record, FieldVehicleStatus.FINISHED);
+            validateManagedDates(record, form, finished);
+            List<String> mileageWarnings = validateManagedMileage(record, form, finished);
+            applyUsage(record, form);
+            record.setUseDate(form.getUseDate());
+            record.setExpectedReturnDate(form.getExpectedReturnDate());
+            record.setStartMileage(form.getStartMileage());
+            record.setRemark(trim(form.getRemark()));
+            if (finished) {
+                record.setEndDate(form.getEndDate());
+                record.setEndMileage(form.getEndMileage());
+            }
+            record.update(user.getId(), user.getUsername());
+            records.saveAndFlush(record);
+            log.info("管理更正野外用车资料 id={}, userId={}", record.getId(), user.getId());
+            FieldVehicleDetailVO result = detail(record);
+            result.setMileageWarnings(mileageWarnings);
+            return result;
+        });
+    }
+
+    private void validateManagedDates(FieldVehicleUse record, FieldVehicleManagedUpdateRequest form, boolean finished) {
+        String current = "错误：" + describeTrip("本单", record) + "，";
+        checkDateOrder(form.getUseDate(), form.getExpectedReturnDate(), current + "预计返回日期不能早于用车日期，请核对");
+        if (finished) {
+            if (form.getEndDate() == null || form.getEndMileage() == null) {
+                throw new BusinessException(current + "已结束记录必须填写结束日期和结束公里数");
+            }
+            checkDateOrder(form.getUseDate(), form.getEndDate(), current + "结束日期不能早于开始日期，请核对");
+            if (fuels.existsByMainIdAndFuelDateAfter(record.getId(), form.getEndDate())) {
+                throw new BusinessException(current + "结束日期不能早于已填写的加油日期");
+            }
+        } else if (form.getEndDate() != null || form.getEndMileage() != null) {
+            throw new BusinessException(current + "使用中的记录请通过还车填写结束日期和结束公里数");
+        }
+        if (fuels.existsByMainIdAndFuelDateBefore(record.getId(), form.getUseDate())) {
+            throw new BusinessException(current + "用车日期不能晚于已填写的加油日期");
+        }
+    }
+
+    /** 拒绝里程倒退，允许有正差值的更正并返回相邻记录的读数。 */
+    private List<String> validateManagedMileage(FieldVehicleUse record, FieldVehicleManagedUpdateRequest form, boolean finished) {
+        String current = describeTrip("本单", record);
+        if (finished && form.getEndMileage().compareTo(form.getStartMileage()) < 0) {
+            throw new BusinessException("错误：" + current + "，结束公里数不能小于开始公里数，请核对");
+        }
+        List<String> warnings = new ArrayList<>(2);
+        int finishedStatus = FieldVehicleStatus.FINISHED.getCode();
+        Pageable first = PageRequest.of(0, 1);
+        String carId = record.getCarId();
+        if (form.getStartMileage().compareTo(record.getStartMileage()) != 0) {
+            List<FieldVehicleUse> previous = finished
+                    ? records.findPreviousEnded(carId, finishedStatus, record.getReturnTime(), record.getId(), first)
+                    : records.findLatestEnded(carId, finishedStatus, first);
+            if (!previous.isEmpty()) {
+                FieldVehicleUse previousRecord = previous.get(0);
+                checkMileageContinuity(previousRecord.getEndMileage(), describeTrip("上一单", previousRecord) + "的结束公里数",
+                        form.getStartMileage(), current + "的起始公里数", warnings);
+            }
+        }
+        if (finished && form.getEndMileage().compareTo(record.getEndMileage()) != 0) {
+            Optional<FieldVehicleUse> next = records.findNextEnded(carId, finishedStatus, record.getReturnTime(), record.getId(), first)
+                    .stream().findFirst()
+                    .or(() -> records.findFirstByCarIdAndStatus(carId, FieldVehicleStatus.USING.getCode()));
+            if (next.isPresent()) {
+                FieldVehicleUse nextRecord = next.get();
+                checkMileageContinuity(form.getEndMileage(), current + "的结束公里数", nextRecord.getStartMileage(),
+                        describeTrip("下一单", nextRecord) + "的起始公里数", warnings);
+            }
+        }
+        return warnings;
+    }
+
+    private static String describeTrip(String label, FieldVehicleUse record) {
+        return "%s（单号 %s，车牌 %s，派车日期 %s）"
+                .formatted(label, record.getOrderNo(), record.getCarNo(), record.getUseDate());
+    }
+
+    private static void checkMileageContinuity(BigDecimal earlierEnd, String earlierLabel, BigDecimal laterStart,
+                                               String laterLabel, List<String> warnings) {
+        String earlier = earlierLabel + "（" + earlierEnd.toPlainString() + " 公里）";
+        String later = laterLabel + "（" + laterStart.toPlainString() + " 公里）";
+        int comparison = laterStart.compareTo(earlierEnd);
+        if (comparison < 0) {
+            throw new BusinessException("错误：" + later + "不能小于" + earlier + "，请核对");
+        }
+        if (comparison > 0) {
+            String gap = laterStart.subtract(earlierEnd).stripTrailingZeros().toPlainString();
+            warnings.add("提醒：" + later + "与" + earlier + "相差 " + gap + " 公里，请核对");
+        }
     }
 
     @Override
@@ -447,6 +560,8 @@ public class FieldVehicleServiceImpl implements FieldVehicleService {
         List<FieldVehicleFuel> items = fuels.findItems(record.getId());
         FieldVehicleDetailVO vo = new FieldVehicleDetailVO();
         BeanUtils.copyProperties(listVO(record), vo);
+        vo.setCanEditBasic(isStatus(record, FieldVehicleStatus.USING) && hasAuthority(MANAGER_AUTHORITY));
+        vo.setCanEditManaged(canManageStatus(record) && hasAuthority(MANAGED_EDIT_AUTHORITY));
         vo.setFuelItems(items.stream().map(this::fuelVO).toList());
         return vo;
     }
@@ -513,11 +628,19 @@ public class FieldVehicleServiceImpl implements FieldVehicleService {
 
     private UserView manager() {
         UserView user = currentUser();
-        if (SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
-                .noneMatch(role -> MANAGER_AUTHORITY.equals(role.getAuthority()))) {
+        if (!hasAuthority(MANAGER_AUTHORITY)) {
             throw new AccessDeniedException("无野外用车负责人权限");
         }
         return user;
+    }
+
+    private boolean hasAuthority(String authority) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(role -> authority.equals(role.getAuthority()));
+    }
+
+    private static boolean canManageStatus(FieldVehicleUse record) {
+        return isStatus(record, FieldVehicleStatus.USING) || isStatus(record, FieldVehicleStatus.FINISHED);
     }
 
     private void validate(Object form, Class<?>... groups) {

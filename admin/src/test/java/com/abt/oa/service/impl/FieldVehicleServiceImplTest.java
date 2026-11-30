@@ -407,7 +407,7 @@ class FieldVehicleServiceImplTest {
     }
 
     @Test
-    void finishedRecordsRejectAllWritePaths() {
+    void finishedRecordsRejectExistingWritePaths() {
         FieldVehicleUse closed = usingRecord();
         closed.setStatus(FieldVehicleStatus.FINISHED.getCode());
         availableCar();
@@ -430,6 +430,134 @@ class FieldVehicleServiceImplTest {
     }
 
     @Test
+    void managedEditRequiresIndependentRoleAndPreservesVehicleAndReturnAudit() {
+        FieldVehicleManagedUpdateRequest form = managedUpdate();
+        assertThrows(AccessDeniedException.class, () -> service.updateManaged(form));
+        verifyNoInteractions(transactions);
+
+        authenticate(FieldVehicleServiceImpl.MANAGED_EDIT_AUTHORITY);
+        FieldVehicleUse record = usingRecord();
+        record.setStatus(FieldVehicleStatus.FINISHED.getCode());
+        record.setCarNo("CAR-001");
+        record.setOrderNo("YWYC20260001");
+        record.setEndDate(form.getUseDate());
+        record.setEndMileage(new BigDecimal("160"));
+        record.setReturnUserId("original-user");
+        record.setReturnTime(form.getUseDate().atTime(17, 0));
+        availableCar();
+        when(records.findCarId("FV")).thenReturn(Optional.of("CAR"));
+        form.setEndDate(form.getUseDate().plusDays(1));
+        form.setEndMileage(new BigDecimal("150"));
+
+        FieldVehicleDetailVO detail = service.updateManaged(form);
+
+        assertTrue(detail.isCanEditManaged());
+        assertFalse(detail.isCanEditBasic());
+        assertTrue(detail.getMileageWarnings().isEmpty());
+        assertEquals(form.getEndDate(), detail.getEndDate());
+        assertEquals(new BigDecimal("50.00"), detail.getUsedMileage());
+        assertEquals("CAR-001", detail.getCarNo());
+        assertEquals("YWYC20260001", detail.getOrderNo());
+        assertEquals(FieldVehicleStatus.FINISHED.getCode(), detail.getStatus());
+        assertEquals("original-user", record.getReturnUserId());
+        assertEquals(form.getUseDate().atTime(17, 0), record.getReturnTime());
+        verify(cars, never()).save(any());
+    }
+
+    @Test
+    void managedEditRejectsFuelDateConflictsAndOverlappingMileage() {
+        authenticate(FieldVehicleServiceImpl.MANAGED_EDIT_AUTHORITY);
+        FieldVehicleUse record = usingRecord();
+        availableCar();
+        when(records.findCarId("FV")).thenReturn(Optional.of("CAR"));
+        FieldVehicleManagedUpdateRequest form = managedUpdate();
+        when(fuels.existsByMainIdAndFuelDateBefore("FV", form.getUseDate())).thenReturn(true, false);
+        assertThrows(BusinessException.class, () -> service.updateManaged(form));
+
+        FieldVehicleUse previous = record(FieldVehicleStatus.FINISHED);
+        previous.setOrderNo("YWYC20260000");
+        previous.setEndMileage(new BigDecimal("95"));
+        form.setStartMileage(new BigDecimal("90"));
+        when(records.findLatestEnded(eq("CAR"), eq(FieldVehicleStatus.FINISHED.getCode()), any()))
+                .thenReturn(List.of(previous));
+        BusinessException error = assertThrows(BusinessException.class, () -> service.updateManaged(form));
+        assertTrue(error.getMessage().contains(previous.getOrderNo()));
+        assertEquals(new BigDecimal("100.00"), record.getStartMileage());
+        verify(records, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void managedEditValidatesTripOrderAndReportsGapsOnBothSides() {
+        authenticate(FieldVehicleServiceImpl.MANAGED_EDIT_AUTHORITY);
+        FieldVehicleManagedUpdateRequest form = managedUpdate();
+        FieldVehicleUse current = usingRecord();
+        current.setOrderNo("YWYC20260002");
+        current.setCarNo("陕A12345");
+        current.setStatus(FieldVehicleStatus.FINISHED.getCode());
+        current.setReturnTime(form.getUseDate().atTime(18, 0));
+        current.setEndMileage(new BigDecimal("150"));
+        availableCar();
+        when(records.findCarId("FV")).thenReturn(Optional.of("CAR"));
+
+        form.setEndDate(form.getUseDate().minusDays(1));
+        form.setEndMileage(new BigDecimal("90"));
+        BusinessException dateError = assertThrows(BusinessException.class, () -> service.updateManaged(form));
+        String currentLabel = "本单（单号 YWYC20260002，车牌 陕A12345，派车日期 2026-11-05）";
+        assertEquals("错误：" + currentLabel + "，结束日期不能早于开始日期，请核对", dateError.getMessage());
+        form.setEndDate(form.getUseDate());
+        BusinessException mileageError = assertThrows(BusinessException.class, () -> service.updateManaged(form));
+        assertEquals("错误：" + currentLabel + "，结束公里数不能小于开始公里数，请核对", mileageError.getMessage());
+
+        FieldVehicleUse previous = record(FieldVehicleStatus.FINISHED);
+        previous.setOrderNo("YWYC20260001");
+        previous.setCarNo("陕A12345");
+        previous.setUseDate(form.getUseDate().minusDays(2));
+        previous.setEndMileage(new BigDecimal("95"));
+        int finished = FieldVehicleStatus.FINISHED.getCode();
+        when(records.findPreviousEnded(eq("CAR"), eq(finished), eq(current.getReturnTime()), eq("FV"), any()))
+                .thenReturn(List.of(previous));
+        FieldVehicleUse next = record(FieldVehicleStatus.USING);
+        next.setOrderNo("YWYC20260003");
+        next.setCarNo("陕A12345");
+        next.setUseDate(form.getUseDate().plusDays(2));
+        next.setStartMileage(new BigDecimal("165"));
+        when(records.findFirstByCarIdAndStatus("CAR", FieldVehicleStatus.USING.getCode())).thenReturn(Optional.of(next));
+
+        form.setStartMileage(new BigDecimal("105"));
+        form.setEndMileage(new BigDecimal("175"));
+        BusinessException overlap = assertThrows(BusinessException.class, () -> service.updateManaged(form));
+        String nextLabel = "下一单（单号 YWYC20260003，车牌 陕A12345，派车日期 2026-11-07）";
+        assertEquals("错误：" + nextLabel + "的起始公里数（165 公里）不能小于" + currentLabel + "的结束公里数（175 公里），请核对",
+                overlap.getMessage());
+        verify(records, never()).saveAndFlush(any());
+
+        form.setEndMileage(new BigDecimal("160"));
+        FieldVehicleDetailVO result = service.updateManaged(form);
+        String previousLabel = "上一单（单号 YWYC20260001，车牌 陕A12345，派车日期 2026-11-03）";
+        assertEquals(List.of(
+                "提醒：" + currentLabel + "的起始公里数（105 公里）与" + previousLabel + "的结束公里数（95 公里）相差 10 公里，请核对",
+                "提醒：" + nextLabel + "的起始公里数（165 公里）与" + currentLabel + "的结束公里数（160 公里）相差 5 公里，请核对"
+        ), result.getMileageWarnings());
+        verify(records).saveAndFlush(current);
+
+        form.setStartMileage(new BigDecimal("95.00"));
+        form.setEndMileage(new BigDecimal("165.00"));
+        assertTrue(service.updateManaged(form).getMileageWarnings().isEmpty());
+    }
+
+    private static FieldVehicleManagedUpdateRequest managedUpdate() {
+        FieldVehicleManagedUpdateRequest form = new FieldVehicleManagedUpdateRequest();
+        form.setId("FV");
+        form.setDrivers("张三");
+        form.setPurpose("巡检");
+        form.setDeparturePlace("公司");
+        form.setDestination("项目现场");
+        form.setUseDate(LocalDate.of(2026, 11, 5));
+        form.setStartMileage(new BigDecimal("100.00"));
+        return form;
+    }
+
+    @Test
     void ordinaryUsersAreDeniedEveryWriteEvenWhenTheyAreNamedAsDriver() {
         authenticate(false);
         assertThrows(AccessDeniedException.class, () -> service.saveDraft(null));
@@ -447,7 +575,11 @@ class FieldVehicleServiceImplTest {
     }
 
     private static void authenticate(boolean manager) {
-        var roles = manager ? List.of(new SimpleGrantedAuthority(FieldVehicleServiceImpl.MANAGER_AUTHORITY)) : List.<SimpleGrantedAuthority>of();
+        authenticate(manager ? new String[]{FieldVehicleServiceImpl.MANAGER_AUTHORITY} : new String[0]);
+    }
+
+    private static void authenticate(String... authorities) {
+        var roles = Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new UserView().setId("manager").setName("Manager"), "", roles));
     }

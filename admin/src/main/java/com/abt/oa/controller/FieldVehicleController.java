@@ -81,6 +81,13 @@ public class FieldVehicleController {
         return R.success(service.update(form));
     }
 
+    @PostMapping("/manage/update")
+    @Operation(summary = "管理更正使用中或已结束的用车资料")
+    public R<FieldVehicleDetailVO> updateManaged(
+            @RequestBody @Validated({Default.class, ValidateGroup.Apply.class}) FieldVehicleManagedUpdateRequest form) {
+        return R.success(service.updateManaged(form));
+    }
+
     @PostMapping("/return/update")
     @Operation(summary = "还车，后端重算加油汇总并冻结记录")
     public R<FieldVehicleDetailVO> updateReturn(@RequestBody @Valid FieldVehicleReturnRequest form) {

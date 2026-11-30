@@ -15,6 +15,7 @@ public interface FieldVehicleService {
     void delete(FieldVehicleDeleteRequest form);
     FieldVehicleDetailVO save(FieldVehicleSaveRequest form);
     FieldVehicleDetailVO update(FieldVehicleUpdateRequest form);
+    FieldVehicleDetailVO updateManaged(FieldVehicleManagedUpdateRequest form);
     FieldVehicleDetailVO updateReturn(FieldVehicleReturnRequest form);
     FieldVehicleFuelVO saveFuel(FieldVehicleFuelSaveRequest form);
     FieldVehicleFuelVO updateFuel(FieldVehicleFuelUpdateRequest form);

@@ -4,6 +4,7 @@ import com.abt.oa.entity.FieldVehicleFuel;
 import com.abt.oa.model.FieldVehicleFuelSummary;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,6 +15,8 @@ public interface FieldVehicleFuelRepository extends JpaRepository<FieldVehicleFu
     List<FieldVehicleFuel> findReportItems(@Param("mainIds") java.util.Collection<String> mainIds);
 
     boolean existsByMainId(String mainId);
+    boolean existsByMainIdAndFuelDateBefore(String mainId, LocalDate fuelDate);
+    boolean existsByMainIdAndFuelDateAfter(String mainId, LocalDate fuelDate);
 
     Optional<FieldVehicleFuel> findByIdAndMainId(String id, String mainId);
 

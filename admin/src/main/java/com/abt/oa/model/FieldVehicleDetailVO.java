@@ -8,5 +8,9 @@ import java.util.List;
 @Getter
 @Setter
 public class FieldVehicleDetailVO extends FieldVehicleListVO {
+    private boolean canEditBasic;
+    private boolean canEditManaged;
     private List<FieldVehicleFuelVO> fuelItems = List.of();
+    /** 管理更正成功时，同车相邻用车记录的里程差值提醒。 */
+    private List<String> mileageWarnings = List.of();
 }

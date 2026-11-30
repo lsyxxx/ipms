@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +28,22 @@ public interface FieldVehicleUseRepository extends JpaRepository<FieldVehicleUse
     @Query("SELECT u FROM FieldVehicleUse u WHERE u.carId = :carId AND u.status = :finished " +
             "ORDER BY u.returnTime DESC, u.id DESC")
     List<FieldVehicleUse> findLatestEnded(@Param("carId") String carId, @Param("finished") int finished, Pageable pageable);
+
+    @Query("SELECT u FROM FieldVehicleUse u WHERE u.carId = :carId AND u.status = :finished " +
+            "AND (u.returnTime < :returnTime OR (u.returnTime = :returnTime AND u.id < :id)) " +
+            "ORDER BY u.returnTime DESC, u.id DESC")
+    List<FieldVehicleUse> findPreviousEnded(@Param("carId") String carId, @Param("finished") int finished,
+                                            @Param("returnTime") LocalDateTime returnTime, @Param("id") String id,
+                                            Pageable pageable);
+
+    @Query("SELECT u FROM FieldVehicleUse u WHERE u.carId = :carId AND u.status = :finished " +
+            "AND (u.returnTime > :returnTime OR (u.returnTime = :returnTime AND u.id > :id)) " +
+            "ORDER BY u.returnTime ASC, u.id ASC")
+    List<FieldVehicleUse> findNextEnded(@Param("carId") String carId, @Param("finished") int finished,
+                                        @Param("returnTime") LocalDateTime returnTime, @Param("id") String id,
+                                        Pageable pageable);
+
+    Optional<FieldVehicleUse> findFirstByCarIdAndStatus(String carId, Integer status);
 
     @Query("SELECT new com.abt.oa.model.FieldVehicleLastMileage(u.carId, u.endMileage) " +
             "FROM FieldVehicleUse u WHERE u.carId IN :carIds AND u.status = :finished " +
