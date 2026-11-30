@@ -430,12 +430,8 @@ class FieldVehicleServiceImplTest {
     }
 
     @Test
-    void managedEditRequiresIndependentRoleAndPreservesVehicleAndReturnAudit() {
+    void managerCanCorrectFinishedTripAndPreserveVehicleAndReturnAudit() {
         FieldVehicleManagedUpdateRequest form = managedUpdate();
-        assertThrows(AccessDeniedException.class, () -> service.updateManaged(form));
-        verifyNoInteractions(transactions);
-
-        authenticate(FieldVehicleServiceImpl.MANAGED_EDIT_AUTHORITY);
         FieldVehicleUse record = usingRecord();
         record.setStatus(FieldVehicleStatus.FINISHED.getCode());
         record.setCarNo("CAR-001");
@@ -466,7 +462,6 @@ class FieldVehicleServiceImplTest {
 
     @Test
     void managedEditRejectsFuelDateConflictsAndOverlappingMileage() {
-        authenticate(FieldVehicleServiceImpl.MANAGED_EDIT_AUTHORITY);
         FieldVehicleUse record = usingRecord();
         availableCar();
         when(records.findCarId("FV")).thenReturn(Optional.of("CAR"));
@@ -488,7 +483,6 @@ class FieldVehicleServiceImplTest {
 
     @Test
     void managedEditValidatesTripOrderAndReportsGapsOnBothSides() {
-        authenticate(FieldVehicleServiceImpl.MANAGED_EDIT_AUTHORITY);
         FieldVehicleManagedUpdateRequest form = managedUpdate();
         FieldVehicleUse current = usingRecord();
         current.setOrderNo("YWYC20260002");
@@ -564,22 +558,21 @@ class FieldVehicleServiceImplTest {
         assertThrows(AccessDeniedException.class, () -> service.delete(null));
         assertThrows(AccessDeniedException.class, () -> service.save(null));
         assertThrows(AccessDeniedException.class, () -> service.update(null));
+        assertThrows(AccessDeniedException.class, () -> service.updateManaged(null));
         assertThrows(AccessDeniedException.class, () -> service.updateReturn(null));
         assertThrows(AccessDeniedException.class, () -> service.saveFuel(null));
         assertThrows(AccessDeniedException.class, () -> service.updateFuel(null));
         assertThrows(AccessDeniedException.class, () -> service.deleteFuel(null));
-        FieldVehicleUse draft = record(FieldVehicleStatus.DRAFT);
-        when(records.findById("FV")).thenReturn(Optional.of(draft));
-        assertNotNull(service.findById("FV"));
+        when(records.findById("FV")).thenReturn(Optional.of(record(FieldVehicleStatus.USING)));
+        FieldVehicleDetailVO detail = service.findById("FV");
+        assertFalse(detail.isCanEditBasic());
+        assertFalse(detail.isCanEditManaged());
         verifyNoInteractions(cars, transactions);
     }
 
     private static void authenticate(boolean manager) {
-        authenticate(manager ? new String[]{FieldVehicleServiceImpl.MANAGER_AUTHORITY} : new String[0]);
-    }
-
-    private static void authenticate(String... authorities) {
-        var roles = Arrays.stream(authorities).map(SimpleGrantedAuthority::new).toList();
+        var roles = manager ? List.of(new SimpleGrantedAuthority(FieldVehicleServiceImpl.MANAGER_AUTHORITY))
+                : List.<SimpleGrantedAuthority>of();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new UserView().setId("manager").setName("Manager"), "", roles));
     }

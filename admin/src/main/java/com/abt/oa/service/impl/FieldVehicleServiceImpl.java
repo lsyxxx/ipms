@@ -43,7 +43,6 @@ import java.util.stream.Collectors;
 @Slf4j
 public class FieldVehicleServiceImpl implements FieldVehicleService {
     public static final String MANAGER_AUTHORITY = "JS_OA_FIELD_VEHICLE_MANAGER";
-    public static final String MANAGED_EDIT_AUTHORITY = "JS_OA_FIELD_VEHICLE_MANAGED_EDIT";
     private static final int IN_BATCH_SIZE = 500;
     private static final String CAR_ENABLED = "1";
     private static final String CAR_BUSY = "1";
@@ -238,10 +237,7 @@ public class FieldVehicleServiceImpl implements FieldVehicleService {
     /** 与派车、还车按同一顺序加锁，保证校验时同车相邻记录的里程稳定。 */
     @Override
     public FieldVehicleDetailVO updateManaged(FieldVehicleManagedUpdateRequest form) {
-        UserView user = currentUser();
-        if (!hasAuthority(MANAGED_EDIT_AUTHORITY)) {
-            throw new AccessDeniedException("无野外用车管理权限");
-        }
+        UserView user = manager();
         validate(form, Default.class, ValidateGroup.Apply.class);
         return write(() -> {
             String id = requiredId(form.getId());
@@ -560,8 +556,9 @@ public class FieldVehicleServiceImpl implements FieldVehicleService {
         List<FieldVehicleFuel> items = fuels.findItems(record.getId());
         FieldVehicleDetailVO vo = new FieldVehicleDetailVO();
         BeanUtils.copyProperties(listVO(record), vo);
-        vo.setCanEditBasic(isStatus(record, FieldVehicleStatus.USING) && hasAuthority(MANAGER_AUTHORITY));
-        vo.setCanEditManaged(canManageStatus(record) && hasAuthority(MANAGED_EDIT_AUTHORITY));
+        boolean canEdit = hasManagerAuthority();
+        vo.setCanEditBasic(canEdit && isStatus(record, FieldVehicleStatus.USING));
+        vo.setCanEditManaged(canEdit && canManageStatus(record));
         vo.setFuelItems(items.stream().map(this::fuelVO).toList());
         return vo;
     }
@@ -628,15 +625,15 @@ public class FieldVehicleServiceImpl implements FieldVehicleService {
 
     private UserView manager() {
         UserView user = currentUser();
-        if (!hasAuthority(MANAGER_AUTHORITY)) {
+        if (!hasManagerAuthority()) {
             throw new AccessDeniedException("无野外用车负责人权限");
         }
         return user;
     }
 
-    private boolean hasAuthority(String authority) {
+    private boolean hasManagerAuthority() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream().anyMatch(role -> authority.equals(role.getAuthority()));
+        return auth != null && auth.getAuthorities().stream().anyMatch(role -> MANAGER_AUTHORITY.equals(role.getAuthority()));
     }
 
     private static boolean canManageStatus(FieldVehicleUse record) {
