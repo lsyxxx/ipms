@@ -15,6 +15,8 @@ import java.util.List;
 
 public interface SystemMessageRepository extends JpaRepository<SystemMessage, String> {
 
+    Page<SystemMessage> findByToIdAndTypeId(String toId, String typeId, Pageable pageable);
+
     @Query("""
     select s from SystemMessage s
     where (s.toId = :toId)
@@ -22,8 +24,9 @@ public interface SystemMessageRepository extends JpaRepository<SystemMessage, St
     and ('all' in :typeIds or s.typeId in :typeIds)
     and (:startDate is null or s.createTime >= :startDate)
     and (:endDate is null or s.createTime <= :endDate)
+    and (s.toId = :viewerId or s.typeId is null or s.typeId not in ('COPY_MSG', '抄送'))
 """)
-    Page<SystemMessage> findAllBy(String toId, List<String> typeIds, Integer toStatus, LocalDateTime startDate, LocalDateTime endDate, Pageable pageable);
+    Page<SystemMessage> findAllBy(String toId, String viewerId, List<String> typeIds, Integer toStatus, LocalDateTime startDate, LocalDateTime endDate, Pageable pageable);
 
     @Query("""
     select s from SystemMessage s
@@ -33,8 +36,9 @@ public interface SystemMessageRepository extends JpaRepository<SystemMessage, St
     and (:startDate is null or s.createTime >= :startDate)
     and (:endDate is null or s.createTime <= :endDate)
     and s.service != 'testTask'
+    and (s.toId = :viewerId or s.typeId is null or s.typeId not in ('COPY_MSG', '抄送'))
 """)
-    Page<SystemMessage> findCommonMessage(String toId, List<String> typeIds, Integer toStatus, LocalDateTime startDate, LocalDateTime endDate, Pageable pageable);
+    Page<SystemMessage> findCommonMessage(String toId, String viewerId, List<String> typeIds, Integer toStatus, LocalDateTime startDate, LocalDateTime endDate, Pageable pageable);
 
     @Query("""
     select s from SystemMessage s
@@ -49,10 +53,13 @@ public interface SystemMessageRepository extends JpaRepository<SystemMessage, St
 
 
 
-    @Query("update SystemMessage s set s.toStatus = 1, s.readTime = :readTime  where s.id = :id")
+    @Query("""
+            update SystemMessage s set s.toStatus = 1, s.readTime = :readTime where s.id = :id
+            and (s.toId = :viewerId or s.typeId is null or s.typeId not in ('COPY_MSG', '抄送'))
+            """)
     @Modifying
     @Transactional
-    void updateReadById(LocalDateTime readTime,  String id);
+    void updateReadById(LocalDateTime readTime, String id, String viewerId);
 
     @Query("update SystemMessage s set s.toStatus = 1, s.readTime = :readTime  where s.toId = :toId")
     @Modifying

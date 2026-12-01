@@ -1,0 +1,165 @@
+-- 财务流程抄送配置、发送记录和核对索引，兼容 SQL Server 2014。
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+
+IF OBJECT_ID(N'dbo.wf_copy_config', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.wf_copy_config (
+        id BIGINT IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+        process_key VARCHAR(64) NOT NULL,
+        effective_time DATETIME2(7) NOT NULL,
+        create_user_id NVARCHAR(64) NOT NULL
+    );
+END;
+
+IF OBJECT_ID(N'dbo.wf_copy_config_user', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.wf_copy_config_user (
+        id BIGINT IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+        m_id BIGINT NOT NULL,
+        user_id NVARCHAR(64) NOT NULL
+    );
+END;
+
+IF OBJECT_ID(N'dbo.wf_copy_case', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.wf_copy_case (
+        process_instance_id NVARCHAR(64) NOT NULL PRIMARY KEY,
+        process_key VARCHAR(64) NOT NULL,
+        entity_id NVARCHAR(64) NOT NULL,
+        end_time DATETIME2(7) NOT NULL,
+        config_id BIGINT NULL,
+        status VARCHAR(16) NOT NULL,
+        failure_count INT NOT NULL,
+        last_error NVARCHAR(500) NULL,
+        next_attempt_time DATETIME2(7) NULL
+    );
+END;
+
+IF OBJECT_ID(N'dbo.wf_copy_delivery', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.wf_copy_delivery (
+        id BIGINT IDENTITY(1, 1) NOT NULL PRIMARY KEY,
+        m_id NVARCHAR(64) NOT NULL,
+        user_id NVARCHAR(64) NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        failure_count INT NOT NULL,
+        last_attempt_time DATETIME2(7) NULL,
+        next_attempt_time DATETIME2(7) NULL,
+        last_error NVARCHAR(500) NULL,
+        sent_time DATETIME2(7) NULL,
+        message_id NVARCHAR(64) NULL
+    );
+END;
+
+-- 独立验证约束和索引，兼容 Hibernate 已提前建表的部署环境。
+IF OBJECT_ID(N'dbo.fk_wf_copy_config_user', N'F') IS NULL
+    ALTER TABLE dbo.wf_copy_config_user ADD CONSTRAINT fk_wf_copy_config_user
+        FOREIGN KEY (m_id) REFERENCES dbo.wf_copy_config (id);
+
+IF OBJECT_ID(N'dbo.uq_wf_copy_config_user', N'UQ') IS NULL
+    ALTER TABLE dbo.wf_copy_config_user ADD CONSTRAINT uq_wf_copy_config_user UNIQUE (m_id, user_id);
+
+IF OBJECT_ID(N'dbo.fk_wf_copy_case_config', N'F') IS NULL
+    ALTER TABLE dbo.wf_copy_case ADD CONSTRAINT fk_wf_copy_case_config
+        FOREIGN KEY (config_id) REFERENCES dbo.wf_copy_config (id);
+
+IF OBJECT_ID(N'dbo.fk_wf_copy_delivery_case', N'F') IS NULL
+    ALTER TABLE dbo.wf_copy_delivery ADD CONSTRAINT fk_wf_copy_delivery_case
+        FOREIGN KEY (m_id) REFERENCES dbo.wf_copy_case (process_instance_id);
+
+IF OBJECT_ID(N'dbo.uq_wf_copy_delivery_user', N'UQ') IS NULL
+    ALTER TABLE dbo.wf_copy_delivery ADD CONSTRAINT uq_wf_copy_delivery_user UNIQUE (m_id, user_id);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_copy_config') AND name = N'ix_wf_copy_config_effective'
+)
+    CREATE INDEX ix_wf_copy_config_effective
+        ON dbo.wf_copy_config (process_key, effective_time DESC, id DESC);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_copy_case') AND name = N'ix_wf_copy_case_due'
+)
+    CREATE INDEX ix_wf_copy_case_due
+        ON dbo.wf_copy_case (status, next_attempt_time, process_instance_id);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_copy_delivery') AND name = N'ix_wf_copy_delivery_due'
+)
+    CREATE INDEX ix_wf_copy_delivery_due
+        ON dbo.wf_copy_delivery (status, next_attempt_time, id);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.ACT_HI_PROCINST') AND name = N'ix_wf_copy_history_finish'
+)
+    CREATE INDEX ix_wf_copy_history_finish
+        ON dbo.ACT_HI_PROCINST (PROC_DEF_KEY_, END_TIME_)
+        INCLUDE (PROC_INST_ID_, STATE_);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_rbs') AND name = N'ix_wf_rbs_copy_instance'
+)
+    CREATE INDEX ix_wf_rbs_copy_instance
+        ON dbo.wf_rbs (proc_inst_id)
+        INCLUDE (id, biz_state, is_finished, is_del);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_trip_main') AND name = N'ix_wf_trip_main_copy_instance'
+)
+    CREATE INDEX ix_wf_trip_main_copy_instance
+        ON dbo.wf_trip_main (proc_inst_id)
+        INCLUDE (id, biz_state, is_finished, is_del);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_pay_voucher') AND name = N'ix_wf_pay_voucher_copy_instance'
+)
+    CREATE INDEX ix_wf_pay_voucher_copy_instance
+        ON dbo.wf_pay_voucher (proc_inst_id)
+        INCLUDE (id, biz_state, is_finished, is_del);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_loan') AND name = N'ix_wf_loan_copy_instance'
+)
+    CREATE INDEX ix_wf_loan_copy_instance
+        ON dbo.wf_loan (proc_inst_id)
+        INCLUDE (id, biz_state, is_finished, is_del);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_inv') AND name = N'ix_wf_inv_copy_instance'
+)
+    CREATE INDEX ix_wf_inv_copy_instance
+        ON dbo.wf_inv (proc_inst_id)
+        INCLUDE (id, biz_state, is_finished, is_del);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_inv_offset') AND name = N'ix_wf_inv_offset_copy_instance'
+)
+    CREATE INDEX ix_wf_inv_offset_copy_instance
+        ON dbo.wf_inv_offset (proc_inst_id)
+        INCLUDE (id, biz_state, is_finished, is_del);
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'dbo.wf_pur_main') AND name = N'ix_wf_pur_main_copy_instance'
+)
+    CREATE INDEX ix_wf_pur_main_copy_instance
+        ON dbo.wf_pur_main (proc_inst_id)
+        INCLUDE (id, biz_state, is_finished, is_del);
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Role WHERE Id = 'JS_WF_COPY_ADMIN')
+BEGIN
+    INSERT INTO dbo.Role (Id, Name, Status, CreateTime)
+    VALUES ('JS_WF_COPY_ADMIN', N'财务抄送管理', 1, GETDATE());
+END;
+
+COMMIT TRANSACTION;

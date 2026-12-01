@@ -95,8 +95,8 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     @Override
     public SystemMessage createDefaultCopyMessage(String toId, String toName, String href, String content, String service) {
         SystemMessage copyMessage = new SystemMessage();
-        copyMessage.setTypeId(SystemConstants.SYSMSG_TYPE_NAME_COPY);
-        copyMessage.setTypeName(SYSMSG_TYPE_ID_COPY);
+        copyMessage.setTypeId(SYSMSG_TYPE_ID_COPY);
+        copyMessage.setTypeName(SystemConstants.SYSMSG_TYPE_NAME_COPY);
         copyMessage.setFromId(SystemConstants.SYSTEM_USER_ID);
         copyMessage.setFromName(SystemConstants.SYSTEM_USER_NAME);
         copyMessage.setToId(toId);
@@ -110,7 +110,7 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     @Override
     public Page<SystemMessage> findUserSystemMessagesAllPageable(SystemMessageRequestForm requestForm) {
         Pageable page = PageRequest.of(requestForm.jpaPage(), requestForm.getLimit(), Sort.by(Sort.Order.desc("priority"), Sort.Order.desc("createTime")));
-        return systemMessageRepository.findAllBy(requestForm.getToId(),
+        return systemMessageRepository.findAllBy(requestForm.getToId(), TokenUtil.getUseridFromAuthToken(),
                 requestForm.buildTypeIds(),
                 requestForm.getToStatus(),
                 TimeUtil.toLocalDateTime(requestForm.getStartDate()),
@@ -122,7 +122,7 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     @Override
     public Page<SystemMessage> findUserCommonMessages(SystemMessageRequestForm requestForm) {
         Pageable page = PageRequest.of(requestForm.jpaPage(), requestForm.getLimit(), Sort.by(Sort.Order.desc("createTime")));
-        return systemMessageRepository.findCommonMessage(requestForm.getToId(),
+        return systemMessageRepository.findCommonMessage(requestForm.getToId(), TokenUtil.getUseridFromAuthToken(),
                 requestForm.buildTypeIds(),
                 requestForm.getToStatus(),
                 TimeUtil.toLocalDateTime(requestForm.getStartDate()),
@@ -149,7 +149,7 @@ public class SystemMessageServiceImpl implements SystemMessageService {
         if (StringUtils.isBlank(id)) {
             throw new BusinessException("未传入消息id(" + id + " )");
         }
-        systemMessageRepository.updateReadById(LocalDateTime.now(), id);
+        systemMessageRepository.updateReadById(LocalDateTime.now(), id, TokenUtil.getUseridFromAuthToken());
     }
 
     @Override

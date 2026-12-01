@@ -7,6 +7,7 @@ import com.abt.sys.model.entity.SystemMessage;
 import com.abt.sys.service.SystemMessageService;
 import com.abt.sys.service.UserService;
 import com.abt.wf.config.Constants;
+import com.abt.wf.model.WorkflowCopyType;
 import com.abt.wf.config.WorkFlowConfig;
 import com.abt.wf.entity.Reimburse;
 import com.abt.wf.service.ReimburseService;
@@ -23,12 +24,15 @@ import org.springframework.stereotype.Component;
 @Component
 @Slf4j
 public class ReimburseProcessEndListener implements ExecutionListener {
+    private final WorkflowCopyEventPublisher copyEvents;
     private final ReimburseService reimburseService;
     private final SystemMessageService systemMessageService;
     private final UserService userService;
 
     public ReimburseProcessEndListener(ReimburseService reimburseService, SystemMessageService systemMessageService,
-                                       @Qualifier("sqlServerUserService") UserService userService) {
+                                       @Qualifier("sqlServerUserService") UserService userService,
+                                       WorkflowCopyEventPublisher copyEvents) {
+        this.copyEvents = copyEvents;
         this.reimburseService = reimburseService;
         this.systemMessageService = systemMessageService;
         this.userService = userService;
@@ -64,6 +68,7 @@ public class ReimburseProcessEndListener implements ExecutionListener {
                 } else {
                     log.info("流程未通过或异常结束, 不记录资金流出记录");
                 }
+                copyEvents.publish(WorkflowCopyType.REIMBURSE, execution, entityId, rbs);
             } catch (Exception e) {
                 log.error(e.getMessage(), e);
             }

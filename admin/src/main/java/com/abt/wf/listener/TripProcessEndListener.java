@@ -2,6 +2,7 @@ package com.abt.wf.listener;
 
 import com.abt.sys.exception.BusinessException;
 import com.abt.wf.config.Constants;
+import com.abt.wf.model.WorkflowCopyType;
 import com.abt.wf.entity.InvoiceApply;
 import com.abt.wf.entity.TripMain;
 import com.abt.wf.service.InvoiceApplyService;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @AllArgsConstructor
 public class TripProcessEndListener implements ExecutionListener {
+    private final WorkflowCopyEventPublisher copyEvents;
     private final TripService tripService;
 
     @Override
@@ -39,6 +41,7 @@ public class TripProcessEndListener implements ExecutionListener {
                 }
                 main.setProcessEnd();
                 tripService.saveEntity(main);
+                copyEvents.publish(WorkflowCopyType.TRIP, execution, entityId, main);
             } catch (BusinessException e) {
                 log.warn("业务异常: ", e);
             }

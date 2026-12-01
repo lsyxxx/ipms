@@ -1,6 +1,7 @@
 package com.abt.wf.listener;
 
 import com.abt.wf.config.Constants;
+import com.abt.wf.model.WorkflowCopyType;
 import com.abt.wf.entity.Loan;
 import com.abt.wf.entity.PayVoucher;
 import com.abt.wf.service.LoanService;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @AllArgsConstructor
 public class LoanProcessEndListener implements ExecutionListener {
+    private final WorkflowCopyEventPublisher copyEvents;
     private final LoanService loanService;
 
     @Override
@@ -44,6 +46,7 @@ public class LoanProcessEndListener implements ExecutionListener {
                     && revoke == null) {
                 loanService.writeCreditBook(entity);
             }
+            copyEvents.publish(WorkflowCopyType.LOAN, execution, entityId, entity);
 
         }
     }
