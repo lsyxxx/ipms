@@ -7,6 +7,8 @@ import com.abt.market.repository.*;
 import com.abt.market.service.SettlementService;
 import com.abt.sys.exception.BusinessException;
 import com.abt.sys.model.entity.CustomerInfo;
+import com.abt.sys.model.entity.SystemFile;
+import com.abt.sys.util.SystemFileListConverter;
 import com.abt.testing.entity.Entrust;
 import com.abt.testing.entity.SampleRegist;
 import com.abt.testing.entity.SampleRegistCheckModeuleItem;
@@ -308,6 +310,17 @@ public class SettlementServiceImpl implements SettlementService {
             list.add(ti);
         }
         return list;
+    }
+
+    @Override
+    @Transactional
+    public List<SystemFile> updateSettlementDocs(String id, List<SystemFile> settlementDocs) {
+        String docsJson = new SystemFileListConverter().convertToDatabaseColumn(settlementDocs);
+        if (settlementMainRepository.updateSettlementDocs(id, docsJson) == 0) {
+            throw new BusinessException("未查询到结算单(id=" + id + ")");
+        }
+        log.info("已更新结算单据附件，结算单号：{}，附件数量：{}", id, settlementDocs.size());
+        return settlementDocs;
     }
 
     @Override

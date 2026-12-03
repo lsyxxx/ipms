@@ -37,6 +37,13 @@ public interface SettlementMainRepository extends JpaRepository<SettlementMain, 
     long countById(String id);
 
     /**
+     * 按单号更新结算单据列，附件列表沿用实体映射的 JSON 格式。
+     */
+    @Modifying
+    @Query(value = "UPDATE stlm_main SET stlm_doc = :docsJson WHERE id = :id AND is_del = 0", nativeQuery = true)
+    int updateSettlementDocs(@Param("id") String id, @Param("docsJson") String docsJson);
+
+    /**
      * 按结算单号查询是否含税。每行是结算单号和 isTax。
      */
     @Query("select m.id, m.isTax from SettlementMain m where m.id in :ids")

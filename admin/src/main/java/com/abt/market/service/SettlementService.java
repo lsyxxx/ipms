@@ -3,6 +3,7 @@ package com.abt.market.service;
 import com.abt.market.entity.*;
 import com.abt.market.model.*;
 import com.abt.sys.model.entity.CustomerInfo;
+import com.abt.sys.model.entity.SystemFile;
 import com.abt.wf.entity.InvoiceApply;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -15,6 +16,11 @@ import java.util.List;
  */
 public interface SettlementService {
     void save(SettlementMain main);
+
+    /**
+     * 替换结算单据附件。
+     */
+    List<SystemFile> updateSettlementDocs(String id, List<SystemFile> settlementDocs);
 
     /**
      * 仅获取settlementMain实体

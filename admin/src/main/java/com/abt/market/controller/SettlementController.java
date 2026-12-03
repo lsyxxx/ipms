@@ -19,8 +19,10 @@ import com.abt.testing.entity.SampleRegistCheckModeuleItem;
 import com.abt.testing.service.SampleRegistCheckModeuleItemService;
 import com.abt.sys.exception.BusinessException;
 import com.abt.sys.model.entity.CustomerInfo;
+import com.abt.sys.model.entity.SystemFile;
 import com.abt.wf.entity.InvoiceApply;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.Page;
@@ -66,6 +68,14 @@ public class SettlementController {
         settlementMain.setSaveType(SaveType.SAVE);
         settlementService.save(settlementMain);
         return R.success("保存成功");
+    }
+
+    /**
+     * 替换结算单据附件，空列表清空附件。
+     */
+    @PostMapping("/docs")
+    public R<List<SystemFile>> updateSettlementDocs(@Valid @RequestBody SettlementDocsRequest request) {
+        return R.success(settlementService.updateSettlementDocs(request.getId(), request.getSettlementDocs()));
     }
 
     @GetMapping("/find/page")
