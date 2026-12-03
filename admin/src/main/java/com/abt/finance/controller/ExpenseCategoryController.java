@@ -4,6 +4,7 @@ import com.abt.common.config.ValidateGroup;
 import com.abt.common.model.R;
 import com.abt.finance.config.Constants;
 import com.abt.finance.entity.ExpenseCategory;
+import com.abt.finance.model.ExpenseApprovalRouteOption;
 import com.abt.finance.model.ExpenseCategoryRequestForm;
 import com.abt.finance.model.ExpenseCategorySortItem;
 import com.abt.finance.service.ExpenseCategoryService;
@@ -40,7 +41,7 @@ public class ExpenseCategoryController {
     }
 
     /**
-     * 分页查询费用分类，支持编号、名称搜索；默认返回全部（含启用与禁用）
+     * 分页查询费用分类，支持编号、名称搜索和审批路径筛选
      */
     @GetMapping("/findPage")
     @Operation(summary = "分页查询费用分类")
@@ -50,7 +51,7 @@ public class ExpenseCategoryController {
     }
 
     /**
-     * 列表查询费用分类（不分页），支持编号、名称搜索；默认返回全部（含启用与禁用）
+     * 列表查询费用分类（不分页），支持编号、名称搜索和审批路径筛选
      */
     @GetMapping("/findList")
     @Operation(summary = "列表查询费用分类")
@@ -58,6 +59,16 @@ public class ExpenseCategoryController {
         form.setNoPaging();
         List<ExpenseCategory> list = expenseCategoryService.findList(form);
         return R.success(list, list.size(), "查询成功");
+    }
+
+    /**
+     * 查询费用分类维护页的审批路径选项
+     */
+    @GetMapping("/approvalRouteNames")
+    @Operation(summary = "查询审批路径选项")
+    public R<List<ExpenseApprovalRouteOption>> findApprovalRouteNames() {
+        List<ExpenseApprovalRouteOption> options = expenseCategoryService.findApprovalRouteNames();
+        return R.success(options, options.size(), "查询成功");
     }
 
     /**
@@ -100,11 +111,11 @@ public class ExpenseCategoryController {
     }
 
     /**
-     * 物理删除费用分类，仅管理员可用
+     * 逻辑删除费用分类，仅管理员可用
      */
     @Secured(Constants.ROLE_FI_EXPENSE_CATEGORY_DEL)
     @GetMapping("/delete")
-    @Operation(summary = "物理删除费用分类（管理员）")
+    @Operation(summary = "逻辑删除费用分类（管理员）")
     public R<Object> delete(@RequestParam String id) {
         expenseCategoryService.delete(id);
         return R.success("删除成功");

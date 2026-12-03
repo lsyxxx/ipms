@@ -142,7 +142,11 @@ class PreAgreementImportServiceImplTest {
     @Test
     void templateDownloadsConfiguredFileWithTextColumnsAndThreeCompanyDropdown(@TempDir Path directory) throws Exception {
         Path template = directory.resolve("configured-template.xlsx");
-        Files.copy(Path.of("templates/pre_agreement_import.xlsx"), template);
+        Path source = Path.of("template/pre_agreement_import.xlsx");
+        if (!Files.isRegularFile(source)) {
+            source = Path.of("..").resolve(source);
+        }
+        Files.copy(source, template);
         ReflectionTestUtils.setField(service, "templatePath", template.toString());
         var output = new ByteArrayOutputStream();
         service.findTemplate(output);

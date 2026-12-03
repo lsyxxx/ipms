@@ -106,6 +106,7 @@ public abstract class AbstractWorkflowCommonServiceImpl<T extends WorkflowBase, 
         Task task = beforeApprove(entity, form.getSubmitUserid(), decision);
         taskService.setVariable(task.getId(), VAR_KEY_DECISION, decision);
         if (WorkFlowUtil.isPass(decision)) {
+            beforePass(form, entity, task);
             passHandler(entity, task);
         } else if (WorkFlowUtil.isReject(decision)) {
             rejectHandler(entity, task);
@@ -443,6 +444,10 @@ public abstract class AbstractWorkflowCommonServiceImpl<T extends WorkflowBase, 
         } catch (Exception e) {
             log.error("发送审批拒绝通知失败，单据编号: {}", id, e);
         }
+    }
+
+    /** 在审批人校验通过后、完成任务前处理通过审批的专属业务。 */
+    void beforePass(T form, T entity, Task task) {
     }
 
     public void commonPassHandler(T form, Task task, String comment, String id) {

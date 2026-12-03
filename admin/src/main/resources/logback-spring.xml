@@ -179,14 +179,13 @@
         <appender-ref ref="ERROR_FILE" />
     </root>
 
-    <!--     4.2 生产环境:输出到文档-->
-    <springProfile name="pro">
-        <root level="info">
-            <appender-ref ref="CONSOLE" />
+    <!-- 生产环境的 Hibernate 和 Spring JDBC SQL 仅写入调试日志文件。 -->
+    <springProfile name="prod">
+        <logger name="org.hibernate.SQL" level="DEBUG" additivity="false">
             <appender-ref ref="DEBUG_FILE" />
-            <appender-ref ref="INFO_FILE" />
-            <appender-ref ref="ERROR_FILE" />
-            <appender-ref ref="WARN_FILE" />
-        </root>
+        </logger>
+        <logger name="org.springframework.jdbc.core" level="DEBUG" additivity="false">
+            <appender-ref ref="DEBUG_FILE" />
+        </logger>
     </springProfile>
 </configuration>

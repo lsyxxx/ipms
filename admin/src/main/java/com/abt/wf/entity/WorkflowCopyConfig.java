@@ -32,4 +32,9 @@ public class WorkflowCopyConfig {
     @Nationalized
     @Column(name = "create_user_id", nullable = false, length = 64)
     private String createUserId;
+
+    /** 抄送收件人 ID 的 JSON 数组，空数组表示关闭抄送。 */
+    @Nationalized
+    @Column(name = "recipient_ids", nullable = false, columnDefinition = "NVARCHAR(MAX)")
+    private String recipientIds;
 }

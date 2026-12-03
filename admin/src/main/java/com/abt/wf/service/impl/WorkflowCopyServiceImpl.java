@@ -1,5 +1,6 @@
 package com.abt.wf.service.impl;
 
+import com.abt.common.util.JsonUtil;
 import com.abt.common.util.TokenUtil;
 import com.abt.sys.exception.BusinessException;
 import com.abt.sys.repository.EmployeeRepository;
@@ -13,6 +14,7 @@ import com.abt.wf.model.WorkflowCopyStatus;
 import com.abt.wf.model.WorkflowCopyType;
 import com.abt.wf.repository.*;
 import com.abt.wf.service.WorkflowCopyService;
+import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -40,10 +42,10 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
     private static final String ADMIN_ROLE = "JS_WF_COPY_ADMIN";
     private static final int BATCH_SIZE = 100;
     private static final List<WorkflowCopyStatus> SENDABLE = List.of(PENDING, RETRY);
+    private static final TypeReference<List<String>> RECIPIENT_IDS_TYPE = new TypeReference<>() {};
 
     private final WorkflowCopyProperties properties;
     private final WorkflowCopyConfigRepository configs;
-    private final WorkflowCopyConfigUserRepository configUsers;
     private final WorkflowCopyCaseRepository cases;
     private final WorkflowCopyDeliveryRepository deliveries;
     private final WorkflowCopyCandidateRepository candidates;
@@ -77,13 +79,8 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
         config.setProcessKey(type.getKey());
         config.setEffectiveTime(LocalDateTime.now());
         config.setCreateUserId(operator);
+        config.setRecipientIds(JsonUtil.convertJson(userIds));
         configs.save(config);
-        configUsers.saveAll(userIds.stream().map(userId -> {
-            WorkflowCopyConfigUser user = new WorkflowCopyConfigUser();
-            user.setMainId(config.getId());
-            user.setUserId(userId);
-            return user;
-        }).toList());
         log.info("财务抄送配置已保存，流程类型={}，版本={}，人数={}", type.getKey(), config.getId(), userIds.size());
         return new ConfigView(type.getKey(), type.getLabel(), config.getId(), config.getEffectiveTime(), userIds);
     }
@@ -280,8 +277,7 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
     }
 
     private List<String> recipients(WorkflowCopyConfig config) {
-        return config == null ? List.of() : configUsers.findByMainIdOrderById(config.getId()).stream()
-                .map(WorkflowCopyConfigUser::getUserId).toList();
+        return config == null ? List.of() : JsonUtil.toObject(config.getRecipientIds(), RECIPIENT_IDS_TYPE);
     }
 
     private boolean generationDue(WorkflowCopyCase copyCase) {

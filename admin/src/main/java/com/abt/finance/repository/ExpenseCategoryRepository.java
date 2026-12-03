@@ -1,11 +1,14 @@
 package com.abt.finance.repository;
 
 import com.abt.finance.entity.ExpenseCategory;
+import com.abt.finance.model.ExpenseApprovalRouteOption;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -17,10 +20,22 @@ public interface ExpenseCategoryRepository extends JpaRepository<ExpenseCategory
 
     Optional<ExpenseCategory> findByName(String name);
 
-    @Query("select coalesce(max(e.sortNo), 0) from ExpenseCategory e")
-    int findMaxSortNo();
+    Optional<ExpenseCategory> findByIdAndDeletedFalse(String id);
 
-    @Modifying
-    @Query("update ExpenseCategory e set e.enabled = :enabled where e.id = :id")
-    void updateEnabled(String id, boolean enabled);
+
+    @Query("""
+            select new com.abt.finance.model.ExpenseApprovalRouteOption(e.approvalRouteName, min(e.approvalRouteCode))
+            from ExpenseCategory e
+            where e.deleted = false
+            group by e.approvalRouteName
+            order by e.approvalRouteName
+            """)
+    List<ExpenseApprovalRouteOption> findApprovalRouteNames();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from ExpenseCategory e where e.id = :id and e.deleted = false")
+    Optional<ExpenseCategory> findForUpdate(String id);
+
+    @Query("select coalesce(max(e.sortNo), 0) from ExpenseCategory e where e.deleted = false")
+    int findMaxSortNo();
 }

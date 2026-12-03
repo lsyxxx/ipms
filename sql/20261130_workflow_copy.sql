@@ -1,5 +1,6 @@
 -- 财务流程抄送配置、发送记录和核对索引，兼容 SQL Server 2014。
 SET XACT_ABORT ON;
+SET QUOTED_IDENTIFIER ON;
 BEGIN TRANSACTION;
 
 IF OBJECT_ID(N'dbo.wf_copy_config', N'U') IS NULL
@@ -8,18 +9,51 @@ BEGIN
         id BIGINT IDENTITY(1, 1) NOT NULL PRIMARY KEY,
         process_key VARCHAR(64) NOT NULL,
         effective_time DATETIME2(7) NOT NULL,
-        create_user_id NVARCHAR(64) NOT NULL
+        create_user_id NVARCHAR(64) NOT NULL,
+        recipient_ids NVARCHAR(MAX) NOT NULL
     );
 END;
 
-IF OBJECT_ID(N'dbo.wf_copy_config_user', N'U') IS NULL
+-- 旧部署按配置版本回填名单，源表保留作备份。
+IF COL_LENGTH(N'dbo.wf_copy_config', N'recipient_ids') IS NULL
+    ALTER TABLE dbo.wf_copy_config ADD recipient_ids NVARCHAR(MAX) NULL;
+
+IF OBJECT_ID(N'dbo.wf_copy_config_user', N'U') IS NOT NULL
 BEGIN
-    CREATE TABLE dbo.wf_copy_config_user (
-        id BIGINT IDENTITY(1, 1) NOT NULL PRIMARY KEY,
-        m_id BIGINT NOT NULL,
-        user_id NVARCHAR(64) NOT NULL
-    );
+    -- 逐 UTF-16 码元转义，保留原顺序并兼容 SQL Server 2014。
+    EXEC sys.sp_executesql N'
+WITH digits(n) AS (
+    SELECT n FROM (VALUES (0), (1), (2), (3), (4), (5), (6), (7)) AS values8(n)
+), positions(n) AS (
+    SELECT a.n * 8 + b.n + 1 FROM digits AS a CROSS JOIN digits AS b
+)
+UPDATE c
+SET recipient_ids = N''['' + COALESCE(STUFF((
+    SELECT N'',"'' + (
+        SELECT CASE
+            WHEN ch.code_point BETWEEN 32 AND 126 AND ch.code_point NOT IN (34, 92)
+                THEN NCHAR(ch.code_point)
+            ELSE N''\u'' + CONVERT(VARCHAR(4), CONVERT(BINARY(2), ch.code_point), 2)
+        END AS [text()]
+        FROM positions AS p
+        CROSS APPLY (VALUES (UNICODE(SUBSTRING(u.user_id COLLATE Latin1_General_100_BIN2, p.n, 1)))) AS ch(code_point)
+        WHERE p.n <= DATALENGTH(u.user_id) / 2
+        ORDER BY p.n
+        FOR XML PATH(''''), TYPE
+    ).value(''.'', ''NVARCHAR(MAX)'') + N''"'' AS [text()]
+    FROM dbo.wf_copy_config_user AS u
+    WHERE u.m_id = c.id
+    ORDER BY u.id
+    FOR XML PATH(''''), TYPE
+).value(''.'', ''NVARCHAR(MAX)''), 1, 1, N''''), N'''') + N'']''
+FROM dbo.wf_copy_config AS c
+WHERE c.recipient_ids IS NULL;';
 END;
+
+EXEC sys.sp_executesql N'UPDATE dbo.wf_copy_config SET recipient_ids = N''[]'' WHERE recipient_ids IS NULL;';
+
+IF COLUMNPROPERTY(OBJECT_ID(N'dbo.wf_copy_config'), N'recipient_ids', 'AllowsNull') = 1
+    ALTER TABLE dbo.wf_copy_config ALTER COLUMN recipient_ids NVARCHAR(MAX) NOT NULL;
 
 IF OBJECT_ID(N'dbo.wf_copy_case', N'U') IS NULL
 BEGIN
@@ -53,13 +87,6 @@ BEGIN
 END;
 
 -- 独立验证约束和索引，兼容 Hibernate 已提前建表的部署环境。
-IF OBJECT_ID(N'dbo.fk_wf_copy_config_user', N'F') IS NULL
-    ALTER TABLE dbo.wf_copy_config_user ADD CONSTRAINT fk_wf_copy_config_user
-        FOREIGN KEY (m_id) REFERENCES dbo.wf_copy_config (id);
-
-IF OBJECT_ID(N'dbo.uq_wf_copy_config_user', N'UQ') IS NULL
-    ALTER TABLE dbo.wf_copy_config_user ADD CONSTRAINT uq_wf_copy_config_user UNIQUE (m_id, user_id);
-
 IF OBJECT_ID(N'dbo.fk_wf_copy_case_config', N'F') IS NULL
     ALTER TABLE dbo.wf_copy_case ADD CONSTRAINT fk_wf_copy_case_config
         FOREIGN KEY (config_id) REFERENCES dbo.wf_copy_config (id);

@@ -305,7 +305,9 @@ public class ReimburseServiceImpl extends AbstractWorkflowCommonServiceImpl<Reim
             return list;
         }
         list.add("报销金额:" + entity.getCost() + "(元)");
-        list.add("报销类别:" + entity.getRbsType());
+        if (StringUtils.isNotBlank(entity.getRbsType())) {
+            list.add("报销类别:" + entity.getRbsType());
+        }
         list.add("报销事由:" + entity.getReason());
         return list;
     }

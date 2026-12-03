@@ -1,12 +1,16 @@
 package com.abt.wf.service.impl;
 
+import com.abt.finance.entity.ExpenseCategory;
 import com.abt.finance.service.ExpenseCategorySupport;
+import com.abt.sys.exception.BusinessException;
 import com.abt.wf.entity.PayVoucher;
 import com.abt.wf.entity.act.ActRuTask;
 import com.abt.wf.repository.PayVoucherRepository;
 import com.abt.wf.service.FlowOperationLogService;
+import org.camunda.bpm.engine.RepositoryService;
 import org.camunda.bpm.engine.RuntimeService;
 import org.camunda.bpm.engine.task.Task;
+import org.camunda.bpm.model.bpmn.Bpmn;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -16,12 +20,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.Map;
 
 import static com.abt.wf.config.Constants.SERVICE_PAY;
 import static com.abt.wf.config.Constants.VAR_KEY_ENTITY;
 import static com.abt.wf.config.WorkFlowConfig.DEF_KEY_PAY_VOUCHER;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
@@ -38,6 +44,8 @@ class PayVoucherRestartTest {
     private FlowOperationLogService flowOperationLogService;
     @Mock
     private RuntimeService runtimeService;
+    @Mock
+    private RepositoryService repositoryService;
 
     @Spy
     @InjectMocks
@@ -60,10 +68,15 @@ class PayVoucherRestartTest {
     @Test
     void submittingOldFormClearsPreviousTaskBeforeSaving() {
         PayVoucher form = paymentWithPreviousTask();
+        form.setExpenseCategoryId("submitted-category");
+        form.setExpenseCategoryCode("02");
         Task applyTask = mock(Task.class);
         when(applyTask.getCreateTime()).thenReturn(new Date());
         doAnswer(invocation -> {
             assertNull(form.getCurrentTask());
+            assertNull(form.getExpenseCategoryId());
+            assertNull(form.getExpenseCategoryCode());
+            assertNull(invocation.<Map<?, ?>>getArgument(1).get("expenseApprovalRoute"));
             form.setProcessInstanceId("new-process");
             return applyTask;
         }).when(service).startProcessAndApply(same(form), anyMap(), eq(SERVICE_PAY));
@@ -77,6 +90,32 @@ class PayVoucherRestartTest {
 
         assertEquals("new-payment", saved.getId());
         verify(runtimeService).setVariable("new-process", VAR_KEY_ENTITY, "new-payment");
+    }
+
+    @Test
+    void financeRequiresTheCategorySelectedForThisApproval() throws java.io.IOException {
+        PayVoucher form = new PayVoucher();
+        PayVoucher entity = new PayVoucher();
+        entity.setExpenseCategoryCode("02");
+        Task task = mock(Task.class);
+        when(task.getTaskDefinitionKey()).thenReturn(PayVoucherServiceImpl.PAY_TASK_FINMGR);
+        when(task.getProcessDefinitionId()).thenReturn("new-definition");
+        try (var bpmn = getClass().getResourceAsStream("/process/rbsPay_test.bpmn")) {
+            when(repositoryService.getBpmnModelInstance("new-definition")).thenReturn(Bpmn.readModelFromStream(bpmn));
+        }
+
+        assertThrows(BusinessException.class, () -> service.beforePass(form, entity, task));
+        verifyNoInteractions(expenseCategorySupport, runtimeService);
+
+        ExpenseCategory category = new ExpenseCategory();
+        category.setApprovalRouteCode("DAILY");
+        form.setExpenseCategoryId("category-id");
+        when(expenseCategorySupport.fillForApproval(entity, "category-id")).thenReturn(category);
+        when(task.getProcessInstanceId()).thenReturn("process-id");
+
+        service.beforePass(form, entity, task);
+
+        verify(runtimeService).setVariable("process-id", "expenseApprovalRoute", "DAILY");
     }
 
     private PayVoucher paymentWithPreviousTask() {
