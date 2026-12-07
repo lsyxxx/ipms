@@ -6,6 +6,7 @@ import com.abt.common.model.ValidationResult;
 import com.abt.common.util.JsonUtil;
 import com.abt.common.util.TimeUtil;
 import com.abt.finance.entity.CreditBook;
+import com.abt.finance.entity.ExpenseCategory;
 import com.abt.finance.service.CreditBookService;
 import com.abt.finance.service.ExpenseCategorySupport;
 import com.abt.finance.service.InvoiceService;
@@ -39,11 +40,13 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.abt.wf.config.Constants.*;
 
@@ -53,6 +56,10 @@ import static com.abt.wf.config.Constants.*;
 @Service(WorkFlowConfig.DEF_KEY_RBS)
 @Slf4j
 public class ReimburseServiceImpl extends AbstractWorkflowCommonServiceImpl<Reimburse, ReimburseRequestForm> implements ReimburseService {
+
+    private static final String EXPENSE_APPROVAL_ROUTE = "expenseApprovalRoute";
+    private static final String EXPENSE_APPROVAL_GATEWAY = "Gateway_1lg9a20";
+    private static final Set<String> EXPENSE_APPROVAL_ROUTES = Set.of("DAILY", "FIXED", "BULK", "MARKET", "PRJ_STLM");
 
     private final IdentityService identityService;
     private final RepositoryService repositoryService;
@@ -109,6 +116,35 @@ public class ReimburseServiceImpl extends AbstractWorkflowCommonServiceImpl<Reim
     @Override
     String getDecision(Reimburse form) {
         return form.getDecision();
+    }
+
+    @Override
+    @Transactional
+    public void approve(Reimburse form) {
+        try {
+            super.approve(form);
+        } finally {
+            clearAuthUser();
+        }
+    }
+
+    @Override
+    void beforePass(Reimburse form, Reimburse entity, Task task) {
+        if (!RBS_TASK_FINMGR.equals(task.getTaskDefinitionKey())
+                || repositoryService.getBpmnModelInstance(task.getProcessDefinitionId())
+                        .getModelElementById(EXPENSE_APPROVAL_GATEWAY) == null) {
+            return;
+        }
+        String categoryId = form.getExpenseCategoryId();
+        if (StringUtils.isBlank(categoryId)) {
+            throw new BusinessException("请在财务审批时确认费用分类");
+        }
+        ExpenseCategory category = expenseCategorySupport.fillForApproval(entity, categoryId);
+        String route = StringUtils.stripToNull(category.getApprovalRouteCode());
+        if (route == null || !EXPENSE_APPROVAL_ROUTES.contains(route)) {
+            throw new BusinessException("费用分类未配置适用于费用报销的审批路径：" + category.getName());
+        }
+        runtimeService.setVariable(task.getProcessInstanceId(), EXPENSE_APPROVAL_ROUTE, route);
     }
 
     @Override
@@ -276,7 +312,10 @@ public class ReimburseServiceImpl extends AbstractWorkflowCommonServiceImpl<Reim
 
     @Override
     public List<UserTaskDTO> preview(Reimburse form) {
-        return this.commonPreview(form, createVariableMap(form), rbsBpmnModelInstance, List.of());
+        Map<String, Object> variables = createVariableMap(form);
+        // 费用分类由财务总监确认，申请预览只展示到该节点。
+        variables.put(EXPENSE_APPROVAL_ROUTE, "");
+        return this.commonPreview(form, variables, rbsBpmnModelInstance, List.of());
     }
 
     @Override

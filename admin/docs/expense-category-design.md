@@ -36,7 +36,7 @@
 
 ## 部署与旧单兼容
 
-新申请使用 [rbsPay_test.bpmn](../src/main/resources/process/rbsPay_test.bpmn)，沿用流程标识 `rbsPay`。旧的 [rbsPay.bpmn](../src/main/resources/process/rbsPay.bpmn) 保留在仓库，已有流程实例继续按各自版本审批。自动部署清单同时匹配两个文件时只部署新版。显式清单只列出旧支付文件时，启动时会替换为新版。
+Camunda 启动时自动部署 `process/` 下的正式流程文件，款项支付使用 [rbsPay.bpmn](../src/main/resources/process/rbsPay.bpmn)，费用报销使用 [rbsMulti.bpmn](../src/main/resources/process/rbsMulti.bpmn)，流程标识分别沿用 `rbsPay` 和 `rbsMulti`。旧版流程保存在仓库根目录的 `process_bak/`，已有流程实例继续按各自绑定的版本审批。
 
 已有数据库执行 `sql/fi_expense_category_approval_routes.sql`，在一个部署脚本内补列并填入初始映射。未删除、路径编码和名称均为空的分类才会被填入初始值。已建库重复执行时保留已有非空配置。新建数据库先执行建表和主数据导入，再执行同一部署脚本。
 

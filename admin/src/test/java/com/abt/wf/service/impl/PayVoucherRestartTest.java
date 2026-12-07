@@ -100,7 +100,7 @@ class PayVoucherRestartTest {
         Task task = mock(Task.class);
         when(task.getTaskDefinitionKey()).thenReturn(PayVoucherServiceImpl.PAY_TASK_FINMGR);
         when(task.getProcessDefinitionId()).thenReturn("new-definition");
-        try (var bpmn = getClass().getResourceAsStream("/process/rbsPay_test.bpmn")) {
+        try (var bpmn = getClass().getResourceAsStream("/process/rbsPay.bpmn")) {
             when(repositoryService.getBpmnModelInstance("new-definition")).thenReturn(Bpmn.readModelFromStream(bpmn));
         }
 
