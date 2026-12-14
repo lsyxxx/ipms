@@ -25,6 +25,7 @@ logging:
               BasicBinder: INFO
         SQL: DEBUG
       camunda: INFO
+    org.camunda.bpm.engine.impl.persistence.entity: DEBUG
     com:
       abt: INFO
       camunda: INFO

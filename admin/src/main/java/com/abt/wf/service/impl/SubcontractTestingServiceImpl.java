@@ -182,7 +182,11 @@ public class SubcontractTestingServiceImpl extends AbstractWorkflowCommonService
     @Override
     public Page<SubcontractTesting> findAllByQueryPageable(SubcontractTestingRequestForm requestForm) {
         Pageable pageable = requestForm.createDefaultPageable();
-        final Page<SubcontractTesting> page = subcontractTestingRepository.findAllByQueryPaged(requestForm.getQuery(), requestForm.getState(),
+        List<String> states = requestForm.effectiveStates();
+        boolean ignoreState = states.isEmpty();
+        // ignoreState=true 时 IN 不会生效；传占位避免空集合绑定失败
+        List<String> stateParam = ignoreState ? List.of("__none__") : states;
+        final Page<SubcontractTesting> page = subcontractTestingRepository.findAllByQueryPaged(requestForm.getQuery(), ignoreState, stateParam,
                 TimeUtil.toLocalDateTime(requestForm.getStartDate()), TimeUtil.toLocalDateTime(requestForm.getEndDate()), pageable);
         page.getContent().forEach(this::buildActiveTask);
         return page;

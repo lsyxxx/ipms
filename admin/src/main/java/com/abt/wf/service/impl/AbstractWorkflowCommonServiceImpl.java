@@ -21,6 +21,7 @@ import com.abt.wf.entity.WorkflowBase;
 import com.abt.wf.entity.act.ActRuTask;
 import com.abt.wf.model.ReimburseExportDTO;
 import com.abt.wf.model.UserTaskDTO;
+import com.abt.wf.model.WorkflowSummary;
 import com.abt.common.model.ValidationResult;
 import com.abt.wf.service.*;
 import com.abt.wf.util.WorkFlowUtil;
@@ -136,6 +137,10 @@ public abstract class AbstractWorkflowCommonServiceImpl<T extends WorkflowBase, 
         final T entity = this.saveEntity(form);
         final String id = this.getEntityId(entity);
         runtimeService.setVariable(form.getProcessInstanceId(), Constants.VAR_KEY_ENTITY, id);
+        WorkflowSummary summary = WorkflowSummary.from(entity);
+        if (summary != null) {
+            runtimeService.setVariable(form.getProcessInstanceId(), WorkflowSummary.VARIABLE, JsonUtil.convertJson(summary));
+        }
 
         //-- record
         FlowOperationLog optLog = FlowOperationLog.applyLog(entity.getCreateUserid(), entity.getCreateUsername(), form, applyTask, id);

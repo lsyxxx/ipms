@@ -8,18 +8,20 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 public interface SubcontractTestingRepository extends JpaRepository<SubcontractTesting, String> {
 
     /**
-     * 所有
+     * 所有。ignoreState 为 true 时不按状态过滤；为 false 时 businessState 落在 states 中。
+     * states 不能传空集合，无状态条件时由调用方传占位值。
      */
     @Query("select r from SubcontractTesting r " +
             "left join fetch r.currentTask rt " +
             "left join fetch rt.tuser tu " +
-            "where (:state is null or :state = '' or r.businessState = :state) " +
+            "where (:ignoreState = true or r.businessState in :states) " +
             "and (:query IS NULL OR :query = '' " +
             "   or r.id like %:query% " +
             "   or FUNCTION('STR', r.cost) like %:query% " +
@@ -28,7 +30,7 @@ public interface SubcontractTestingRepository extends JpaRepository<SubcontractT
             "   or r.reason like %:query%)" +
             "AND (:startDate IS NULL OR r.createDate >= :startDate) " +
             "AND (:endDate IS NULL OR r.createDate <= :endDate) ")
-    Page<SubcontractTesting> findAllByQueryPaged(String query, String state, LocalDateTime startDate, LocalDateTime endDate, Pageable pageable);
+    Page<SubcontractTesting> findAllByQueryPaged(String query, boolean ignoreState, Collection<String> states, LocalDateTime startDate, LocalDateTime endDate, Pageable pageable);
 
 
     /**

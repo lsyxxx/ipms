@@ -12,10 +12,41 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface SystemMessageRepository extends JpaRepository<SystemMessage, String> {
+    Optional<SystemMessage> findByIdAndToIdAndTypeIdAndToStatusIn(String id, String toId, String typeId, List<Integer> statuses);
 
-    Page<SystemMessage> findByToIdAndTypeId(String toId, String typeId, Pageable pageable);
+    @Query("""
+            select s from SystemMessage s
+            where s.toId = :userId and s.typeId = :typeId and s.toStatus in :statuses
+            and (:processKey is null or s.service = :processKey)
+            """)
+    Page<SystemMessage> findCopyPage(String userId, String typeId, List<Integer> statuses,
+                                     String processKey, Pageable pageable);
+
+    @Query("""
+            select s.service as processKey, count(s) as unreadCount
+            from SystemMessage s
+            where s.toId = :userId and s.typeId = :typeId and s.toStatus = :unread
+            group by s.service
+            """)
+    List<CopyUnreadCount> countCopyUnreadByProcess(String userId, String typeId, int unread);
+
+    /** 单个流程类型的抄送未查看数。 */
+    interface CopyUnreadCount {
+        String getProcessKey();
+        long getUnreadCount();
+    }
+
+    @Modifying
+    @Query("""
+            update SystemMessage s set s.toStatus = :read, s.readTime = coalesce(s.readTime, :readTime)
+            where s.id = :id and s.toId = :userId and s.typeId = :typeId and s.toStatus = :unread
+            """)
+    int readCopy(String id, String userId, String typeId, int unread, int read, LocalDateTime readTime);
+
+    boolean existsByIdAndToIdAndTypeIdAndToStatus(String id, String userId, String typeId, int status);
 
     @Query("""
     select s from SystemMessage s
@@ -55,13 +86,17 @@ public interface SystemMessageRepository extends JpaRepository<SystemMessage, St
 
     @Query("""
             update SystemMessage s set s.toStatus = 1, s.readTime = :readTime where s.id = :id
-            and (s.toId = :viewerId or s.typeId is null or s.typeId not in ('COPY_MSG', '抄送'))
+            and (s.typeId is null or s.typeId not in ('COPY_MSG', '抄送')
+                 or (s.toId = :viewerId and s.toStatus = 0))
             """)
     @Modifying
     @Transactional
     void updateReadById(LocalDateTime readTime, String id, String viewerId);
 
-    @Query("update SystemMessage s set s.toStatus = 1, s.readTime = :readTime  where s.toId = :toId")
+    @Query("""
+            update SystemMessage s set s.toStatus = 1, s.readTime = :readTime where s.toId = :toId
+            and (s.typeId is null or s.typeId not in ('COPY_MSG', '抄送') or s.toStatus = 0)
+            """)
     @Modifying
     @Transactional
     void updateReadAllByToId(String toId, LocalDateTime readTime);

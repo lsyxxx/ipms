@@ -16,9 +16,12 @@ import org.springframework.stereotype.Component;
 public class GlobalUserTaskParseListener  extends AbstractBpmnParseListener {
 
     private final ApprovalResultListener approvalResultListener;
+    private final WorkflowWeChatAssignmentListener weChatAssignmentListener;
 
-    public GlobalUserTaskParseListener(ApprovalResultListener approvalResultListener) {
+    public GlobalUserTaskParseListener(ApprovalResultListener approvalResultListener,
+                                      WorkflowWeChatAssignmentListener weChatAssignmentListener) {
         this.approvalResultListener = approvalResultListener;
+        this.weChatAssignmentListener = weChatAssignmentListener;
     }
 
     @Override
@@ -28,6 +31,8 @@ public class GlobalUserTaskParseListener  extends AbstractBpmnParseListener {
 
             // 给 UserTask complete 绑定全局监听器
             taskDefinition.addTaskListener(TaskListener.EVENTNAME_COMPLETE, approvalResultListener);
+            taskDefinition.addTaskListener(TaskListener.EVENTNAME_ASSIGNMENT, weChatAssignmentListener);
+            taskDefinition.addTaskListener(TaskListener.EVENTNAME_CREATE, weChatAssignmentListener);
         }
     }
 

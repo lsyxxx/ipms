@@ -15,6 +15,16 @@ import java.util.concurrent.ThreadPoolExecutor;
 @EnableAsync
 public class AsyncConfig {
 
+    @Bean(name = "weChatNotificationExecutor")
+    public ThreadPoolTaskExecutor weChatNotificationExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(0);
+        executor.setThreadNamePrefix("Wechat-Notification-");
+        return executor;
+    }
+
     @Primary
     @Bean(name = "abtThreadPool")
     public ThreadPoolTaskExecutor taskExecutor() {

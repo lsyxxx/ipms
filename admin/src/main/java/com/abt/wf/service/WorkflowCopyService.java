@@ -15,7 +15,9 @@ public interface WorkflowCopyService {
     ConfigView saveConfig(ConfigRequest request);
     Page<CaseView> findCases(String processInstanceId, Pageable pageable);
     Page<DeliveryView> findDeliveries(String processInstanceId, Pageable pageable);
-    Page<MessageView> findMessages(Pageable pageable);
+    Page<MessageView> findMessages(boolean unreadOnly, String processKey, Pageable pageable);
+    UnreadCountView findUnreadCount();
+    void readMessage(String id);
     void retryDelivery(Long taskId);
 
     Optional<WorkflowCopyCandidate> findCandidate(WorkflowCopyType type, String processInstanceId, String entityId);

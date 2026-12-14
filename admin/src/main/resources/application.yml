@@ -11,7 +11,7 @@ spring:
   application:
     name: admin
   profiles:
-    active: dev
+    active: prod
   lifecycle:
     timeout-per-shutdown-phase: 30s
 
@@ -134,6 +134,21 @@ sl:
     autocheck: 2
 
 # --- workflow urls
+wechat:
+  official-account:
+    app-id: ${WECHAT_OFFICIAL_ACCOUNT_APP_ID:}
+    app-secret: ${WECHAT_OFFICIAL_ACCOUNT_APP_SECRET:}
+    callback-token: ${WECHAT_OFFICIAL_ACCOUNT_CALLBACK_TOKEN:}
+    encoding-aes-key: ${WECHAT_OFFICIAL_ACCOUNT_ENCODING_AES_KEY:}
+    notification:
+      enabled: ${WECHAT_OA_NOTIFICATION_ENABLED:false}
+      test-enabled: ${WECHAT_OA_NOTIFICATION_TEST_ENABLED:false}
+      mini-program-app-id: ${WECHAT_OA_NOTIFICATION_MINI_PROGRAM_APP_ID:}
+      todo:
+        id: ${WECHAT_OA_TODO_TEMPLATE_ID:}
+      copy:
+        id: ${WECHAT_OA_COPY_TEMPLATE_ID:}
+
 wf:
   rbs:
     url:

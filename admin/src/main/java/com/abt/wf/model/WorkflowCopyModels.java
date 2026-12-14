@@ -3,6 +3,7 @@ package com.abt.wf.model;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import com.fasterxml.jackson.annotation.JsonFormat;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -34,6 +35,14 @@ public final class WorkflowCopyModels {
     }
 
     public record MessageView(String id, String processKey, String entityId, String title, String content,
-                              Integer readStatus, LocalDateTime createTime) {
+                              Integer readStatus, LocalDateTime createTime, String href,
+                              @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime readTime,
+                              WorkflowSummary summary) {
+    }
+
+    public record UnreadCountView(long unreadCount, List<ProcessUnreadCount> processCounts) {
+    }
+
+    public record ProcessUnreadCount(String processKey, long unreadCount) {
     }
 }

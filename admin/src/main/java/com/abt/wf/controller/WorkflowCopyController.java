@@ -51,8 +51,20 @@ public class WorkflowCopyController {
     }
 
     @GetMapping("/message/find-page")
-    public R<Page<MessageView>> findMessages(@PageableDefault(sort = {"createTime", "id"},
-                                             direction = Sort.Direction.DESC) Pageable pageable) {
-        return R.success(service.findMessages(pageable));
+    public R<Page<MessageView>> findMessages(@RequestParam(defaultValue = "false") boolean unreadOnly,
+                                             @RequestParam(required = false) String processKey,
+                                             @PageableDefault Pageable pageable) {
+        return R.success(service.findMessages(unreadOnly, processKey, pageable));
+    }
+
+    @GetMapping("/message/find-unread-count")
+    public R<UnreadCountView> findUnreadCount() {
+        return R.success(service.findUnreadCount());
+    }
+
+    @PostMapping("/message/read/{id}")
+    public R<Void> readMessage(@PathVariable String id) {
+        service.readMessage(id);
+        return R.success();
     }
 }

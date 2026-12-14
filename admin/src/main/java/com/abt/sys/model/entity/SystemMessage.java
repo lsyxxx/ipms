@@ -4,6 +4,7 @@ import com.abt.common.model.AuditInfo;
 import com.abt.sys.config.SystemConstants;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -146,6 +147,12 @@ public class SystemMessage {
      */
     @Column(name="entity_id")
     private String entityId;
+
+    /** 投递时保存的流程摘要 JSON，历史消息为空。 */
+    @JsonIgnore
+    @Nationalized
+    @Column(name = "workflow_summary", columnDefinition = "NVARCHAR(MAX)")
+    private String workflowSummary;
 
     /**
      * 消息重要程度
