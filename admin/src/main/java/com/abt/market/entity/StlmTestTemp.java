@@ -17,6 +17,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.annotations.Nationalized;
 
 
 /**
@@ -59,6 +60,14 @@ public class StlmTestTemp {
     @NotNull
     @Column(name = "sample_no", nullable = false)
     private String sampleNo;
+
+    /**
+     * 导入时保存的样品名称快照，可以为空。
+     */
+    @Size(max = 50, message = "样品名称不能超过50个字符")
+    @Nationalized
+    @Column(name = "sample_name", length = 50)
+    private String sampleName;
 
     @Size(max = 12)
     @Column(name = "sample_unit", length = 12)

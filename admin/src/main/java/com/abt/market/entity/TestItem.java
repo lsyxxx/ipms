@@ -5,12 +5,14 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.DynamicInsert;
 import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.Nationalized;
 
 import java.math.BigDecimal;
 
@@ -88,6 +90,14 @@ public class TestItem {
     private String wellNo;
 
     /**
+     * 结算时保存的样品名称快照，可以为空。
+     */
+    @Size(max = 50, message = "样品名称不能超过50个字符")
+    @Nationalized
+    @Column(name = "sample_name", length = 50)
+    private String sampleName;
+
+    /**
      * 关联委托单
      */
     @Transient
@@ -121,6 +131,7 @@ public class TestItem {
         item.setMid(mid);
         item.setEntrustId(temp.getEntrustId());
         item.setSampleNo(temp.getSampleNo());
+        item.setSampleName(temp.getSampleName());
         item.setCheckModuleId(temp.getCheckModuleId());
         item.setCheckModuleName(temp.getCheckModuleName());
         item.setSampleUnit(temp.getSampleUnit());

@@ -12,6 +12,7 @@ import com.abt.sys.exception.BusinessException;
 import com.abt.sys.model.entity.SystemFile;
 import com.abt.sys.service.IFileService;
 import com.abt.sys.service.UserService;
+import com.abt.testing.entity.SampleRegist;
 import com.abt.testing.repository.EntrustRepository;
 import com.abt.testing.repository.SampleRegistCheckModeuleItemRepository;
 import com.abt.testing.repository.SampleRegistRepository;
@@ -660,9 +661,17 @@ public class SubcontractTestingServiceImpl extends AbstractWorkflowCommonService
 
         // 写入数据库
         String tempId = UUID.randomUUID().toString();
+        Set<String> sampleNos = list.stream().map(ImportSample::getSampleNo).collect(Collectors.toSet());
+        Map<String, List<SampleRegist>> registeredSamples = sampleRegistRepository.findByNewSampleNoInBatches(sampleNos)
+                .stream().collect(Collectors.groupingBy(SampleRegist::getNewSampleNo));
         List<StlmTestTemp> stlmTestTemps = new ArrayList<>();
         for (ImportSample sample : list) {
             StlmTestTemp stlmTestTemp = StlmTestTemp.from(sample, tempId);
+            registeredSamples.getOrDefault(sample.getSampleNo(), List.of()).stream()
+                    .filter(registered -> sample.getProjectNo().equals(registered.getEntrustId()))
+                    .map(SampleRegist::getSampleName)
+                    .filter(StringUtils::isNotBlank)
+                    .findFirst().ifPresent(stlmTestTemp::setSampleName);
             stlmTestTemps.add(stlmTestTemp);
         }
         stlmTestTempRepository.saveAllAndFlush(stlmTestTemps);

@@ -112,6 +112,9 @@ public class SettlementServiceImpl implements SettlementService {
             settlementSummaryRepository.saveAllAndFlush(main.getSummaryTab());
         }
 
+        if (!CollectionUtils.isEmpty(main.getTestItems())) {
+            captureSampleNames(id, main.getTestItems());
+        }
         testItemRepository.deleteByMid(id);
         // 保存检测项目
         if (!CollectionUtils.isEmpty(main.getTestItems())) {
@@ -144,6 +147,48 @@ public class SettlementServiceImpl implements SettlementService {
                 relation.setMid(id);
             }
             settlementRelationRepository.saveAllAndFlush(main.getRelations());
+        }
+    }
+
+    /**
+     * 明细被重新保存时保留已有快照。新增明细未带名称时，从样品登记补齐。
+     */
+    private void captureSampleNames(String settlementId, Set<TestItem> testItems) {
+        Map<TestItemKey, TestItem> savedItems = new HashMap<>();
+        for (TestItem item : testItemRepository.findByMid(settlementId)) {
+            savedItems.putIfAbsent(TestItemKey.of(item), item);
+        }
+        List<TestItem> unnamedNewItems = new ArrayList<>();
+        for (TestItem item : testItems) {
+            TestItem saved = savedItems.get(TestItemKey.of(item));
+            if (saved != null) {
+                item.setSampleName(saved.getSampleName());
+            } else if (StringUtils.isBlank(item.getSampleName())) {
+                unnamedNewItems.add(item);
+            }
+        }
+
+        if (unnamedNewItems.isEmpty()) {
+            return;
+        }
+        Set<String> sampleNos = unnamedNewItems.stream().map(TestItem::getSampleNo)
+                .filter(StringUtils::isNotBlank).collect(Collectors.toSet());
+        Map<SampleKey, String> sampleNames = new HashMap<>();
+        for (SampleRegist sample : sampleRegistRepository.findByNewSampleNoInBatches(sampleNos)) {
+            if (StringUtils.isNotBlank(sample.getSampleName())) {
+                sampleNames.putIfAbsent(new SampleKey(sample.getEntrustId(), sample.getNewSampleNo()), sample.getSampleName());
+            }
+        }
+        unnamedNewItems.forEach(item -> item.setSampleName(sampleNames.get(new SampleKey(item.getEntrustId(), item.getSampleNo()))));
+    }
+
+    /** 样品登记中的检测编号可能跨委托单重复。 */
+    private record SampleKey(String entrustId, String sampleNo) {}
+
+    /** 用于匹配重新提交的同一条结算明细。 */
+    private record TestItemKey(String entrustId, String sampleNo, String checkModuleId) {
+        private static TestItemKey of(TestItem item) {
+            return new TestItemKey(item.getEntrustId(), item.getSampleNo(), item.getCheckModuleId());
         }
     }
 
@@ -303,10 +348,11 @@ public class SettlementServiceImpl implements SettlementService {
             TestItem ti = new TestItem();
             ti.setEntrustId(tuple.get("entrust_id").toString());
             ti.setSampleNo(tuple.get("sample_no").toString());
+            ti.setSampleName(StringUtils.defaultIfBlank(tuple.get("sample_name", String.class), null));
             ti.setCheckModuleId(tuple.get("check_module_id").toString());
             ti.setCheckModuleName(tuple.get("check_module_name").toString());
-            ti.setOldSampleNo(tuple.get("old_sample_no").toString());
-            ti.setWellNo(tuple.get("well_no").toString());
+            ti.setOldSampleNo(tuple.get("old_sample_no", String.class));
+            ti.setWellNo(tuple.get("well_no", String.class));
             list.add(ti);
         }
         return list;
@@ -435,9 +481,7 @@ public class SettlementServiceImpl implements SettlementService {
             // 从模板文件读取工作簿
             Workbook workbook = new Workbook(settlementTemplate);
             createSummarySheet(settlementMain, workbook);
-            if (!CollectionUtils.isEmpty(settlementMain.getTestItems())) {
-                createSampleListSheet(workbook, settlementMain);
-            }
+            createSampleListSheet(workbook, settlementMain);
             createSummaryExcelSheet(settlementMain, workbook);
             workbook.save(outputStream, SaveFormat.XLSX);
         } catch (Exception e) {
@@ -534,6 +578,15 @@ public class SettlementServiceImpl implements SettlementService {
         int headerRow = 3;
         int dataRow = 6;
         int sumAmountCol = 4;
+
+        // 保留模板表头的字体和边框，设置序号、测试项目、备注居中。
+        for (String address : List.of("A6", "B6", "F6")) {
+            Cell cell = cells.get(address);
+            Style headerStyle = cell.getStyle();
+            headerStyle.setHorizontalAlignment(TextAlignmentType.CENTER);
+            headerStyle.setVerticalAlignment(TextAlignmentType.CENTER);
+            cell.setStyle(headerStyle);
+        }
 
         //-- 客户名称
         String clientName = settlementMain.getClientName().replaceAll("\\(开票信息\\)", "").replaceAll("（开票信息）", "");
@@ -679,13 +732,17 @@ public class SettlementServiceImpl implements SettlementService {
         final Worksheet worksheet = workbook.getWorksheets().get(1);
         Cells cells = worksheet.getCells();
         final Set<TestItem> testItems = stlmMain.getTestItems();
-        if (testItems == null || testItems.isEmpty()) {
+        if (CollectionUtils.isEmpty(testItems)) {
+            // 没有样品时保留表头，清除模板的填充标记。
+            cells.clearContents(2, 0, 2, cells.getMaxDataColumn());
             return;
         }
+        Cell priceMarker = cells.find("&=list.price", null);
+        int priceColumn = priceMarker == null ? -1 : priceMarker.getColumn();
         final Set<String> entrustIds = testItems.stream().map(TestItem::getEntrustId).collect(Collectors.toSet());
         final List<Entrust> ents = entrustRepository.findByIdIn(entrustIds);
         final Map<String, Entrust> entMap = ents.stream().collect(Collectors.toMap(Entrust::getId, e -> e));
-        stlmMain.getTestItems().forEach(item -> {
+        testItems.forEach(item -> {
             Entrust entrust = entMap.get(item.getEntrustId());
             if (entrust != null) {
                 item.setEntrust(entMap.get(item.getEntrustId()));
@@ -705,11 +762,11 @@ public class SettlementServiceImpl implements SettlementService {
         centeredStyle.setHorizontalAlignment(TextAlignmentType.CENTER);
         cells.createRange(1, 0, cells.getMaxDataRow(), cells.getMaxDataColumn() + 1)
                 .applyStyle(centeredStyle, alignmentFlag);
-        if (cells.getMaxDataRow() >= 2) {
+        if (priceColumn >= 0 && cells.getMaxDataRow() >= 2) {
             StyleFlag amountFlag = new StyleFlag();
             amountFlag.setHorizontalAlignment(true);
             amountFlag.setNumberFormat(true);
-            cells.createRange(2, 4, cells.getMaxDataRow() - 1, 1)
+            cells.createRange(2, priceColumn, cells.getMaxDataRow() - 1, 1)
                     .applyStyle(createAmountStyle(workbook), amountFlag);
         }
     }
@@ -850,12 +907,10 @@ public class SettlementServiceImpl implements SettlementService {
                 .map(ImportSample::getSampleNo)
                 .filter(StringUtils::isNotBlank)
                 .collect(Collectors.toSet());
-        List<SampleRegist> existingSampleRegists = sampleRegistRepository.findByNewSampleNoIn(sampleNos);
-        Set<String> existingSampleNos = existingSampleRegists.stream()
-                .map(SampleRegist::getNewSampleNo)
-                .collect(Collectors.toSet());
+        Map<String, List<SampleRegist>> existingSamples = sampleRegistRepository.findByNewSampleNoInBatches(sampleNos).stream()
+                .collect(Collectors.groupingBy(SampleRegist::getNewSampleNo));
         Set<String> notExistingSampleNos = sampleNos.stream()
-                .filter(sampleNo -> !existingSampleNos.contains(sampleNo))
+                .filter(sampleNo -> !existingSamples.containsKey(sampleNo))
                 .collect(Collectors.toSet());
         if (!notExistingSampleNos.isEmpty()) {
             String missingSamples = String.join("、", notExistingSampleNos);
@@ -887,10 +942,14 @@ public class SettlementServiceImpl implements SettlementService {
         for (ImportSample sample : list) {
             StlmTestTemp stlmTestTemp = StlmTestTemp.from(sample, tempMid);
             //关联样品信息
-            existingSampleRegists.stream().filter(i -> i.getNewSampleNo().equals(sample.getSampleNo())).findFirst().ifPresent(i -> {
-                stlmTestTemp.setOldSampleNo(i.getOldSampleNo());
-                stlmTestTemp.setWellNo(i.getJname());
-            });
+            List<SampleRegist> candidates = existingSamples.get(sample.getSampleNo());
+            List<SampleRegist> projectSamples = candidates.stream()
+                    .filter(registered -> sample.getProjectNo().equals(registered.getEntrustId())).toList();
+            SampleRegist registered = projectSamples.isEmpty() ? candidates.get(0) : projectSamples.get(0);
+            stlmTestTemp.setOldSampleNo(registered.getOldSampleNo());
+            stlmTestTemp.setWellNo(registered.getJname());
+            projectSamples.stream().map(SampleRegist::getSampleName).filter(StringUtils::isNotBlank)
+                    .findFirst().ifPresent(stlmTestTemp::setSampleName);
             stlmTestTemp.setSortNo(idx);
             stlmTestTemps.add(stlmTestTemp);
             idx++;

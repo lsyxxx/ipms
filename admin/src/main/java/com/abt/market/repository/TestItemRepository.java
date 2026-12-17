@@ -37,7 +37,7 @@ public interface TestItemRepository extends JpaRepository<TestItem, String> {
   @Query(value = """
    select * from (
          select  sr.NewSampleNo as sample_no, sr.entrustId as entrust_id, scmi.CheckModeuleId as check_module_id, scmi.CheckModeuleName as check_module_name, 
-                sr.OldSampleNo as old_sample_no, sr.Jname as well_no
+                sr.OldSampleNo as old_sample_no, sr.Jname as well_no, sr.sampleName as sample_name
           from T_entrust e
           left join T_SampleRegist sr on e.Id = sr.entrustId
           left join T_SampleRegist_CheckModeuleItem scmi on scmi.SampleRegistId = sr.NewSampleNo
@@ -71,8 +71,10 @@ public interface TestItemRepository extends JpaRepository<TestItem, String> {
      */
     @Modifying
     @Query(value = """
-        INSERT INTO stlm_test (id, m_id, entrust_id, sample_no, check_module_id, check_module_name, sample_unit, price_, old_sample_no, well_no)
-        SELECT NEWID(), :mainId, entrust_id, sample_no, check_module_id, check_module_name, sample_unit, price_, old_sample_no, well_no
+        INSERT INTO stlm_test (id, m_id, entrust_id, sample_no, check_module_id, check_module_name,
+                               sample_unit, price_, old_sample_no, well_no, sample_name)
+        SELECT NEWID(), :mainId, entrust_id, sample_no, check_module_id, check_module_name,
+               sample_unit, price_, old_sample_no, well_no, sample_name
         FROM stlm_test_temp
         WHERE m_id = :tempId
         """, nativeQuery = true)
