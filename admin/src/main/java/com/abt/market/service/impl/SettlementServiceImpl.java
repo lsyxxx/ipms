@@ -902,35 +902,23 @@ public class SettlementServiceImpl implements SettlementService {
             throw new BusinessException("以下项目编号不存在: " + missingProjects + ",请检测项目编号是否正确或录入项目");
         }
 
-        //1.2 检测编号是否存在
+        // 按检测编号分批加载登记数据，按项目编号和检测编号匹配样品
         Set<String> sampleNos = list.stream()
                 .map(ImportSample::getSampleNo)
                 .filter(StringUtils::isNotBlank)
                 .collect(Collectors.toSet());
-        Map<String, List<SampleRegist>> existingSamples = sampleRegistRepository.findByNewSampleNoInBatches(sampleNos).stream()
-                .collect(Collectors.groupingBy(SampleRegist::getNewSampleNo));
-        Set<String> notExistingSampleNos = sampleNos.stream()
-                .filter(sampleNo -> !existingSamples.containsKey(sampleNo))
-                .collect(Collectors.toSet());
-        if (!notExistingSampleNos.isEmpty()) {
-            String missingSamples = String.join("、", notExistingSampleNos);
-            throw new BusinessException("以下检测编号不存在: " + missingSamples + ",请检查检测编号是否正确或录入检测编号");
-        }
+        Map<SampleKey, List<SampleRegist>> existingSamples = sampleRegistRepository.findByNewSampleNoInBatches(sampleNos).stream()
+                .collect(Collectors.groupingBy(sample -> new SampleKey(sample.getEntrustId(), sample.getNewSampleNo())));
 
         //1.3 样品的检测项目是否存在
         //提取所有检测项目code
         Set<String> checkModuleIds = list.stream()
                 .map(ImportSample::getCheckModuleId)
                 .filter(StringUtils::isNotBlank)
-                .collect(Collectors.toSet());
-        //查询数据库中存在的检测项目
-        List<SampleRegistCheckModeuleItem> existingSampleRegistCheckModeuleItems = sampleRegistCheckModeuleItemRepository.findByCheckModeuleIdIn(checkModuleIds);
-        Set<String> notExistingCheckModuleIds = existingSampleRegistCheckModeuleItems.stream()
-                .map(SampleRegistCheckModeuleItem::getCheckModeuleId)
-                .filter(checkModuleId -> !checkModuleIds.contains(checkModuleId))
-                .collect(Collectors.toSet());
-        if (!notExistingCheckModuleIds.isEmpty()) {
-            String missingCheckModuleIds = String.join("、", notExistingCheckModuleIds);
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        checkModuleIds.removeAll(sampleRegistCheckModeuleItemRepository.findExistingCheckModuleIds(checkModuleIds));
+        if (!checkModuleIds.isEmpty()) {
+            String missingCheckModuleIds = String.join("、", checkModuleIds);
             throw new BusinessException("以下检测项目代码不存在: " + missingCheckModuleIds + ",请检查检测项目代码是否正确或录入检测项目");
         }
 
@@ -940,12 +928,13 @@ public class SettlementServiceImpl implements SettlementService {
         List<StlmTestTemp> stlmTestTemps = new ArrayList<>();
         int idx = 0;
         for (ImportSample sample : list) {
+            List<SampleRegist> projectSamples = existingSamples.get(new SampleKey(sample.getProjectNo(), sample.getSampleNo()));
+            if (projectSamples == null) {
+                throw new BusinessException("第" + (idx + 1) + "条明细：项目“" + sample.getProjectNo()
+                        + "”下不存在检测编号“" + sample.getSampleNo() + "”");
+            }
             StlmTestTemp stlmTestTemp = StlmTestTemp.from(sample, tempMid);
-            //关联样品信息
-            List<SampleRegist> candidates = existingSamples.get(sample.getSampleNo());
-            List<SampleRegist> projectSamples = candidates.stream()
-                    .filter(registered -> sample.getProjectNo().equals(registered.getEntrustId())).toList();
-            SampleRegist registered = projectSamples.isEmpty() ? candidates.get(0) : projectSamples.get(0);
+            SampleRegist registered = projectSamples.get(0);
             stlmTestTemp.setOldSampleNo(registered.getOldSampleNo());
             stlmTestTemp.setWellNo(registered.getJname());
             projectSamples.stream().map(SampleRegist::getSampleName).filter(StringUtils::isNotBlank)

@@ -8,9 +8,9 @@ import com.abt.market.repository.SettlementMainRepository;
 import com.abt.market.repository.StlmSmryTempRepository;
 import com.abt.market.repository.StlmTestTempRepository;
 import com.abt.market.repository.TestItemRepository;
+import com.abt.sys.exception.BusinessException;
 import com.abt.testing.entity.Entrust;
 import com.abt.testing.entity.SampleRegist;
-import com.abt.testing.entity.SampleRegistCheckModeuleItem;
 import com.abt.testing.repository.EntrustRepository;
 import com.abt.testing.repository.SampleRegistCheckModeuleItemRepository;
 import com.abt.testing.repository.SampleRegistRepository;
@@ -21,9 +21,12 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** 验证结算明细新增、重新保存和导入暂存的样品名称快照。 */
@@ -67,15 +70,14 @@ class SettlementSampleNameSnapshotTest {
     void importKeepsNullableNamesAndMatchesTheProjectForDuplicateSampleNumbers() {
         Entrust project = new Entrust();
         project.setId("P001");
-        SampleRegistCheckModeuleItem checkModule = new SampleRegistCheckModeuleItem();
-        checkModule.setCheckModeuleId("C001");
         when(entrustRepository.findByIdIn(Set.of("P001"))).thenReturn(List.of(project));
-        when(checkModuleRepository.findByCheckModeuleIdIn(Set.of("C001"))).thenReturn(List.of(checkModule));
+        when(checkModuleRepository.findExistingCheckModuleIds(Set.of("C001"))).thenReturn(List.of("C001"));
         when(sampleRepository.findByNewSampleNoInBatches(Set.of("S001", "S002"))).thenReturn(List.of(
                 sample("P002", "S001", "其他项目的名称"), sample("P001", "S001", "暂存快照"),
                 sample("P001", "S002", null)));
         when(tempRepository.saveAllAndFlush(any())).thenAnswer(invocation -> {
             List<StlmTestTemp> rows = invocation.getArgument(0);
+            assertNull(rows.get(0).getId());
             assertEquals("暂存快照", rows.get(0).getSampleName());
             assertEquals("暂存快照", TestItem.from(rows.get(0), "settlement-test").getSampleName());
             assertNull(rows.get(1).getSampleName());
@@ -85,6 +87,41 @@ class SettlementSampleNameSnapshotTest {
         service.importBySamples(List.of(importRow("S001"), importRow("S002")));
 
         verify(tempRepository).saveAllAndFlush(any());
+    }
+
+    @Test
+    void importRejectsMissingCheckModuleCodesBeforeWriting() {
+        Entrust project = new Entrust();
+        project.setId("P001");
+        ImportSample missingCode = importRow("S001");
+        missingCode.setCheckModuleId("C999");
+        when(entrustRepository.findByIdIn(Set.of("P001"))).thenReturn(List.of(project));
+        when(sampleRepository.findByNewSampleNoInBatches(Set.of("S001")))
+                .thenReturn(List.of(sample("P001", "S001", null)));
+        when(checkModuleRepository.findExistingCheckModuleIds(Set.of("C001", "C999")))
+                .thenReturn(List.of("C001"));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.importBySamples(List.of(importRow("S001"), missingCode)));
+
+        assertTrue(exception.getMessage().contains("不存在: C999,"));
+        verifyNoInteractions(tempRepository);
+    }
+
+    @Test
+    void importRejectsSampleNumberRegisteredOnlyUnderAnotherProject() {
+        Entrust project = new Entrust();
+        project.setId("P001");
+        when(entrustRepository.findByIdIn(Set.of("P001"))).thenReturn(List.of(project));
+        when(checkModuleRepository.findExistingCheckModuleIds(Set.of("C001"))).thenReturn(List.of("C001"));
+        when(sampleRepository.findByNewSampleNoInBatches(Set.of("S001")))
+                .thenReturn(List.of(sample("P002", "S001", "其他项目的名称")));
+
+        BusinessException exception = assertThrows(BusinessException.class,
+                () -> service.importBySamples(List.of(importRow("S001"))));
+
+        assertTrue(exception.getMessage().contains("项目“P001”下不存在检测编号“S001”"));
+        verifyNoInteractions(tempRepository);
     }
 
     private TestItem item(String sampleNo, String sampleName) {

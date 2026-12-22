@@ -4,6 +4,7 @@ import com.abt.testing.entity.Entrust;
 import com.abt.testing.entity.SampleRegistCheckModeuleItem;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
 import java.util.List;
@@ -16,7 +17,8 @@ public interface SampleRegistCheckModeuleItemRepository  extends JpaRepository<S
 
     List<SampleRegistCheckModeuleItem> findBySampleRegistIdIn(Collection<String> sampleRegistIds);
 
-    List<SampleRegistCheckModeuleItem> findByCheckModeuleIdIn(Collection<String> checkModeuleIds);
+    @Query("SELECT DISTINCT item.checkModeuleId FROM SampleRegistCheckModeuleItem item WHERE item.checkModeuleId IN :checkModuleIds")
+    List<String> findExistingCheckModuleIds(Collection<String> checkModuleIds);
 
     List<SampleRegistCheckModeuleItem> findAllByEntrustIdIn(Collection<String> entrustIds);
     
