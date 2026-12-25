@@ -36,15 +36,15 @@ import static com.abt.wf.config.WorkFlowConfig.*;
 @RequiredArgsConstructor
 public class WorkflowTodoRepository {
     private static final Map<String, BusinessSource> BUSINESS_SOURCES = Map.of(
-            DEF_KEY_RBS, new BusinessSource(Reimburse.class, "cost"),
-            DEF_KEY_TRIP, new BusinessSource(TripMain.class, "sum"),
-            DEF_KEY_PAY_VOUCHER, new BusinessSource(PayVoucher.class, "payAmount"),
-            DEF_KEY_LOAN, new BusinessSource(Loan.class, "loanAmount"),
-            DEF_KEY_INV, new BusinessSource(InvoiceApply.class, "invoiceAmount"),
-            DEF_KEY_INVOFFSET, new BusinessSource(InvoiceOffset.class, "invoiceAmount"),
-            DEF_KEY_PURCHASE, new BusinessSource(PurchaseApplyMain.class, "cost"),
-            DEF_KEY_SBCT, new BusinessSource(SubcontractTesting.class, "cost"),
-            DEF_KEY_SBCT_STL, new BusinessSource(SubcontractTestingSettlementMain.class, "costWithTax"));
+            DEF_KEY_RBS, new BusinessSource(Reimburse.class, "cost", "reason", true),
+            DEF_KEY_TRIP, new BusinessSource(TripMain.class, "sum", "reason", true),
+            DEF_KEY_PAY_VOUCHER, new BusinessSource(PayVoucher.class, "payAmount", "payDesc", true),
+            DEF_KEY_LOAN, new BusinessSource(Loan.class, "loanAmount", "reason", true),
+            DEF_KEY_INV, new BusinessSource(InvoiceApply.class, "invoiceAmount", "remark", false),
+            DEF_KEY_INVOFFSET, new BusinessSource(InvoiceOffset.class, "invoiceAmount", "title", true),
+            DEF_KEY_PURCHASE, new BusinessSource(PurchaseApplyMain.class, "cost", null, false),
+            DEF_KEY_SBCT, new BusinessSource(SubcontractTesting.class, "cost", "reason", true),
+            DEF_KEY_SBCT_STL, new BusinessSource(SubcontractTestingSettlementMain.class, "costWithTax", "remark", false));
 
     private final TaskService taskService;
     private final RepositoryService repositoryService;
@@ -88,8 +88,32 @@ public class WorkflowTodoRepository {
         return entityManager.createQuery(query).getResultList();
     }
 
+    /** 按单据主键读取通知所需字段，兼容没有流程摘要的存量单据。 */
+    public NotificationDetails findNotificationDetails(String processKey, String businessId) {
+        BusinessSource source = processKey == null ? null : BUSINESS_SOURCES.get(processKey);
+        if (source == null || businessId == null) return null;
+        CriteriaBuilder builder = entityManager.getCriteriaBuilder();
+        CriteriaQuery<NotificationDetails> query = builder.createQuery(NotificationDetails.class);
+        Root<? extends WorkflowBase> business = query.from(source.entity());
+        query.select(builder.construct(NotificationDetails.class, business.get("createUsername"),
+                        source.subjectField() == null ? builder.nullLiteral(String.class) : business.get(source.subjectField())))
+                .where(builder.equal(business.get("id"), businessId));
+        return entityManager.createQuery(query).getResultList().stream().findFirst().orElse(null);
+    }
+
+    /** 部分流程的站内摘要使用合同名、公司名或清单条数，不能当作审批事由。 */
+    public boolean hasSubjectInSummary(String processKey) {
+        BusinessSource source = processKey == null ? null : BUSINESS_SOURCES.get(processKey);
+        return source != null && source.summaryHasSubject();
+    }
+
     /** 流程类型与现有业务实体的映射。 */
-    private record BusinessSource(Class<? extends WorkflowBase> entity, String amountField) {
+    private record BusinessSource(Class<? extends WorkflowBase> entity, String amountField, String subjectField,
+                                  boolean summaryHasSubject) {
+    }
+
+    /** 通知所需的申请人和单据事由。 */
+    public record NotificationDetails(String applicantName, String subject) {
     }
 
     /** 批量查询业务主表时使用的字段投影。 */

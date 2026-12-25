@@ -19,7 +19,14 @@ public interface WeChatNotificationRepository extends JpaRepository<WeChatNotifi
 
     boolean existsByAppIdAndKindAndSourceIdAndIdGreaterThan(String appId, Kind kind, String sourceId, Long id);
 
-    boolean existsByAppIdAndKindAndSourceIdAndIdLessThan(String appId, Kind kind, String sourceId, Long id);
+    @Query("""
+            SELECT DISTINCT n.state FROM WeChatNotification n
+            WHERE n.appId = :appId AND n.sourceId = :sourceId AND n.userId = :userId
+            AND n.id < :id AND n.kind IN :kinds
+            AND (n.state IN :states OR n.weChatMessageId IS NOT NULL)
+            """)
+    List<State> findEarlierTodoSendStates(String appId, String sourceId, String userId, Long id,
+                                          List<Kind> kinds, List<State> states);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT n FROM WeChatNotification n WHERE n.id = :id")

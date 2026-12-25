@@ -20,6 +20,7 @@ public interface WeChatNotificationService {
     void reconcile();
 
     /** 抢占成功后交给后台线程的发送所需字段。 */
-    record Delivery(Long id, String openId, WeChatNotificationEvent event, LocalDateTime createTime) {
+    record Delivery(Long id, String openId, WeChatNotificationEvent event, LocalDateTime createTime,
+                    String workflowSummary) {
     }
 }

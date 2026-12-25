@@ -124,20 +124,25 @@ public class WeChatNotificationServiceImpl implements WeChatNotificationService 
             row.setUpdateTime(now);
             return Optional.empty();
         }
-        if (row.getKind() == Kind.TODO && waitForCandidateNotification(row, now)) return Optional.empty();
-        if (!row.getKind().isTodo() && messages.findByIdAndToIdAndTypeIdAndToStatusIn(row.getSourceId(),
-                row.getUserId(), SYSMSG_TYPE_ID_COPY, COPY_VISIBLE).isEmpty()) {
-            row.setState(SKIPPED);
-            row.setResultMessage("站内抄送已移除");
-            row.setUpdateTime(now);
-            return Optional.empty();
+        if (row.getKind() == Kind.TODO && hasEarlierTodoSend(row, now)) return Optional.empty();
+        String workflowSummary = null;
+        if (!row.getKind().isTodo()) {
+            var message = messages.findByIdAndToIdAndTypeIdAndToStatusIn(row.getSourceId(),
+                    row.getUserId(), SYSMSG_TYPE_ID_COPY, COPY_VISIBLE);
+            if (message.isEmpty()) {
+                row.setState(SKIPPED);
+                row.setResultMessage("站内抄送已移除");
+                row.setUpdateTime(now);
+                return Optional.empty();
+            }
+            workflowSummary = message.get().getWorkflowSummary();
         }
         row.setState(SENDING);
         row.setUpdateTime(now);
         row.setAttemptCount(row.getAttemptCount() + 1);
         return Optional.of(new Delivery(row.getId(), binding.get().getOpenId(), new WeChatNotificationEvent(
                 row.getKind(), row.getSourceId(), row.getEventKey(), row.getUserId(), row.getProcessKey(),
-                row.getProcessName(), row.getTaskName(), row.getBusinessId()), row.getCreateTime()));
+                row.getProcessName(), row.getTaskName(), row.getBusinessId()), row.getCreateTime(), workflowSummary));
     }
 
     @Override
@@ -233,25 +238,21 @@ public class WeChatNotificationServiceImpl implements WeChatNotificationService 
         return kind == Kind.TEST_COPY ? properties.isTestEnabled() : properties.isEnabled();
     }
 
-    /** 首次领取与候选提醒是同一待办，候选发送仍在进行时延后判断。 */
-    private boolean waitForCandidateNotification(WeChatNotification row, LocalDateTime now) {
-        var candidate = notifications.findByAppIdAndEventKeyAndUserId(appId,
-                "TODO_CANDIDATE:" + row.getSourceId(), row.getUserId()).orElse(null);
-        if (candidate == null || notifications.existsByAppIdAndKindAndSourceIdAndIdLessThan(appId,
-                Kind.TODO, row.getSourceId(), row.getId())) {
+    /** 同一员工对同一待办只接收一次，包含候选提醒和转回同一员工的情况。 */
+    private boolean hasEarlierTodoSend(WeChatNotification row, LocalDateTime now) {
+        var previousStates = notifications.findEarlierTodoSendStates(appId, row.getSourceId(), row.getUserId(),
+                row.getId(), List.of(Kind.TODO, Kind.TODO_CANDIDATE), List.of(SENDING, ACCEPTED, DELIVERED, UNKNOWN));
+        if (previousStates.isEmpty()) {
             return false;
         }
-        if (candidate.getState() == SENDING) {
-            row.setNextAttemptTime(now.plusSeconds(15));
-            return true;
-        }
-        if (List.of(ACCEPTED, DELIVERED, UNKNOWN).contains(candidate.getState())) {
+        if (previousStates.stream().anyMatch(state -> state != SENDING)) {
             row.setState(SKIPPED);
-            row.setResultMessage("办理人已收到该待办的候选提醒或候选提醒待核对");
+            row.setResultMessage("该员工的待办提醒已受理或发送结果待核对");
             row.setUpdateTime(now);
-            return true;
+        } else {
+            row.setNextAttemptTime(now.plusSeconds(15));
         }
-        return false;
+        return true;
     }
 
     private boolean canRetry(SendResult result) {

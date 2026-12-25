@@ -4,17 +4,22 @@ import com.abt.sys.config.WeChatNotificationProperties;
 import com.abt.sys.model.dto.WeChatNotificationEvent;
 import com.abt.sys.model.dto.WeChatNotificationEvent.Kind;
 import com.abt.sys.model.dto.WeChatNotificationStatus.State;
+import com.abt.sys.model.entity.EmployeeInfo;
+import com.abt.sys.model.entity.SystemMessage;
 import com.abt.sys.model.entity.WeChatNotification;
 import com.abt.sys.model.entity.WeChatNotificationReceipt;
+import com.abt.sys.model.entity.WeChatOfficialAccountBinding;
 import com.abt.sys.repository.*;
 import com.abt.sys.service.WeChatOfficialAccountMessageService.SendResult;
 import com.abt.sys.service.WeChatOfficialAccountMessageService.SendStatus;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static com.abt.sys.model.dto.WeChatNotificationStatus.State.*;
+import static com.abt.sys.config.SystemConstants.SYSMSG_TYPE_ID_COPY;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -24,8 +29,10 @@ class WeChatNotificationServiceImplTest {
     private final WeChatNotificationRepository notifications = mock(WeChatNotificationRepository.class);
     private final WeChatNotificationReceiptRepository receipts = mock(WeChatNotificationReceiptRepository.class);
     private final WeChatOfficialAccountBindingRepository bindings = mock(WeChatOfficialAccountBindingRepository.class);
+    private final EmployeeRepository employees = mock(EmployeeRepository.class);
+    private final SystemMessageRepository messages = mock(SystemMessageRepository.class);
     private final WeChatNotificationServiceImpl service = new WeChatNotificationServiceImpl(properties, notifications,
-            receipts, bindings, mock(EmployeeRepository.class), mock(SystemMessageRepository.class), "wx-oa");
+            receipts, bindings, employees, messages, "wx-oa");
 
     @Test
     void keepsOneNotificationForTheSameCopyAndRecipient() {
@@ -52,6 +59,49 @@ class WeChatNotificationServiceImplTest {
         assertTrue(service.claim(1L).isEmpty());
         assertEquals(SKIPPED, row.getState());
         verifyNoInteractions(bindings);
+    }
+
+    @Test
+    void carriesTheRecipientsStoredCopySnapshotIntoTheDelivery() {
+        properties.setEnabled(true);
+        var row = row(PENDING);
+        row.setKind(Kind.COPY);
+        row.setUserId("employee");
+        row.setSourceId("msg-1");
+        var binding = new WeChatOfficialAccountBinding();
+        binding.setOpenId("bound-openid");
+        var message = new SystemMessage();
+        message.setWorkflowSummary("{\"applicantName\":\"测试申请人\"}");
+        when(notifications.findForUpdate(1L)).thenReturn(Optional.of(row));
+        when(bindings.findByAppIdAndUserIdAndFollowedTrue("wx-oa", "employee")).thenReturn(Optional.of(binding));
+        when(employees.findActiveWorkflowCopyRecipients(List.of("employee"))).thenReturn(List.of(new EmployeeInfo()));
+        when(messages.findByIdAndToIdAndTypeIdAndToStatusIn(eq("msg-1"), eq("employee"), eq(SYSMSG_TYPE_ID_COPY), anyList()))
+                .thenReturn(Optional.of(message));
+
+        var delivery = service.claim(1L).orElseThrow();
+
+        assertEquals(message.getWorkflowSummary(), delivery.workflowSummary());
+        assertEquals(SENDING, row.getState());
+    }
+
+    @Test
+    void skipsAnotherAssignmentOfTheSameTaskToAnAlreadyNotifiedEmployee() {
+        properties.setEnabled(true);
+        var row = row(PENDING);
+        row.setKind(Kind.TODO);
+        row.setSourceId("task-1");
+        row.setUserId("employee");
+        when(notifications.findForUpdate(1L)).thenReturn(Optional.of(row));
+        when(bindings.findByAppIdAndUserIdAndFollowedTrue("wx-oa", "employee"))
+                .thenReturn(Optional.of(new WeChatOfficialAccountBinding()));
+        when(employees.findActiveWorkflowCopyRecipients(List.of("employee")))
+                .thenReturn(List.of(new EmployeeInfo()));
+        when(notifications.findEarlierTodoSendStates("wx-oa", "task-1", "employee", 1L,
+                List.of(Kind.TODO, Kind.TODO_CANDIDATE), List.of(SENDING, ACCEPTED, DELIVERED, UNKNOWN)))
+                .thenReturn(List.of(DELIVERED));
+
+        assertTrue(service.claim(1L).isEmpty());
+        assertEquals(SKIPPED, row.getState());
     }
 
     @Test

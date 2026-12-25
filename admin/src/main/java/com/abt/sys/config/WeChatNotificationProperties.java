@@ -29,6 +29,6 @@ public class WeChatNotificationProperties {
 
     /** 可用于模板的最小通知信息。 */
     public enum Field {
-        TITLE, PROCESS_NAME, TASK_NAME, BUSINESS_ID, EVENT_TIME
+        TITLE, PROCESS_NAME, TASK_NAME, BUSINESS_ID, EVENT_TIME, APPLICANT_NAME, APPROVAL_SUBJECT, APPROVAL_TYPE
     }
 }

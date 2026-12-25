@@ -144,10 +144,14 @@ wechat:
       enabled: ${WECHAT_OA_NOTIFICATION_ENABLED:false}
       test-enabled: ${WECHAT_OA_NOTIFICATION_TEST_ENABLED:false}
       mini-program-app-id: ${WECHAT_OA_NOTIFICATION_MINI_PROGRAM_APP_ID:}
-      todo:
-        id: ${WECHAT_OA_TODO_TEMPLATE_ID:}
-      copy:
-        id: ${WECHAT_OA_COPY_TEMPLATE_ID:}
+      todo: &oaWorkflowTemplate
+        id: ${WECHAT_OA_WORKFLOW_TEMPLATE_ID:s2_7ddsR1kEISqGRGiKynf52KXIDDq-2xwAT6d6VPJA}
+        fields:
+          thing7: PROCESS_NAME
+          thing8: APPLICANT_NAME
+          thing18: APPROVAL_SUBJECT
+          thing9: APPROVAL_TYPE
+      copy: *oaWorkflowTemplate
 
 wf:
   rbs:
