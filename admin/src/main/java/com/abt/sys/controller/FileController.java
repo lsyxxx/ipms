@@ -12,15 +12,19 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FileUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.support.MessageSourceAccessor;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.*;
-import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -131,21 +135,16 @@ public class FileController {
     }
 
     @GetMapping("/download")
-    public ResponseEntity<byte[]> download(@RequestParam String url, @RequestParam String name) throws UnsupportedEncodingException {
-
-        File file = new File(url);
-
-        // 设置HTTP响应头
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentDispositionFormData("attachment", URLEncoder.encode(name, "UTF-8"));
-        headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
-
-        try {
-            return new ResponseEntity<>(FileUtils.readFileToByteArray(file), headers, HttpStatus.OK);
-        } catch (Exception e) {
-            log.error("文件下载失败: ", e);
-            return new ResponseEntity<>(e.getMessage().getBytes(), HttpStatus.EXPECTATION_FAILED);
+    public ResponseEntity<Resource> download(@RequestParam String url, @RequestParam String name) {
+        FileSystemResource file = new FileSystemResource(new File(url));
+        if (!file.isReadable()) {
+            return ResponseEntity.status(HttpStatus.EXPECTATION_FAILED).build();
         }
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment().filename(name, StandardCharsets.UTF_8).build());
+        headers.setContentType(MediaTypeFactory.getMediaType(name).orElse(MediaType.APPLICATION_OCTET_STREAM));
+        headers.set("X-Content-Type-Options", "nosniff");
+        return new ResponseEntity<>(file, headers, HttpStatus.OK);
     }
 
     /**

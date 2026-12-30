@@ -2,6 +2,7 @@ package com.abt.sys.service.impl;
 
 import com.abt.sys.controller.WeChatOfficialAccountCallbackController;
 import com.abt.sys.service.WeChatOfficialAccountBindingService;
+import com.abt.sys.service.WeChatOfficialAccountBindingAdminService;
 import com.abt.sys.service.WeChatNotificationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,13 +31,13 @@ class WeChatOfficialAccountCallbackServiceImplTest {
     private static final String APP_ID = "wx-test-app";
     private static final String TOKEN = "test-callback-token";
     private static final String NONCE = "84137";
-    private static final String CODE = "0123456789abcdef0123456789abcdef";
     private static final byte[] KEY = "0123456789abcdef0123456789abcdef".getBytes(UTF_8);
 
     private final WeChatOfficialAccountBindingService bindings = mock(WeChatOfficialAccountBindingService.class);
     private final WeChatNotificationService notifications = mock(WeChatNotificationService.class);
+    private final WeChatOfficialAccountBindingAdminService admin = mock(WeChatOfficialAccountBindingAdminService.class);
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new WeChatOfficialAccountCallbackController(
-            new WeChatOfficialAccountCallbackServiceImpl(bindings, notifications, APP_ID, TOKEN,
+            new WeChatOfficialAccountCallbackServiceImpl(bindings, notifications, admin, APP_ID, TOKEN,
                     Base64.getEncoder().withoutPadding().encodeToString(KEY)))).build();
 
     @Test
@@ -49,14 +50,14 @@ class WeChatOfficialAccountCallbackServiceImplTest {
     }
 
     @Test
-    void recordsOnlyTheSenderOfAnAuthenticatedEncryptedBindingMessage() throws Exception {
+    void acknowledgesAuthenticatedTextWithoutChangingEmployeeBindings() throws Exception {
         String xml = """
                 <xml>
                   <FromUserName><![CDATA[openid-test]]></FromUserName>
                   <MsgType><![CDATA[text]]></MsgType>
-                  <Content><![CDATA[绑定 %s]]></Content>
+                  <Content><![CDATA[普通文本消息]]></Content>
                 </xml>
-                """.formatted(CODE);
+                """;
         String timestamp = String.valueOf(Instant.now().getEpochSecond());
         String encrypted = encrypt(xml, APP_ID);
         String body = "<xml><Encrypt><![CDATA[" + encrypted + "]]></Encrypt></xml>";
@@ -70,7 +71,7 @@ class WeChatOfficialAccountCallbackServiceImplTest {
                         .param("msg_signature", signature(TOKEN, timestamp, NONCE, encrypted))
                         .contentType("text/xml").content(body))
                 .andExpect(status().isOk()).andExpect(content().string("success"));
-        verify(bindings).recordVerifiedSender(CODE, "openid-test");
+        verifyNoInteractions(bindings, notifications);
     }
 
     @Test
@@ -85,7 +86,10 @@ class WeChatOfficialAccountCallbackServiceImplTest {
     }
 
     @Test
-    void forwardsUnfollowEventsAndDeliveryReceipts() throws Exception {
+    void forwardsFollowEventsAndDeliveryReceipts() throws Exception {
+        postEvent("""
+                <xml><MsgType>event</MsgType><Event>subscribe</Event><FromUserName>openid-test</FromUserName></xml>
+                """);
         postEvent("""
                 <xml><MsgType>event</MsgType><Event>unsubscribe</Event><FromUserName>openid-test</FromUserName></xml>
                 """);
@@ -93,8 +97,24 @@ class WeChatOfficialAccountCallbackServiceImplTest {
                 <xml><MsgType>event</MsgType><Event>TEMPLATESENDJOBFINISH</Event>
                 <MsgID>9007199254740993</MsgID><Status>success</Status></xml>
                 """);
+        verify(bindings).updateFollowStatus("openid-test", true);
         verify(bindings).updateFollowStatus("openid-test", false);
         verify(notifications).recordReceipt("9007199254740993", true);
+    }
+
+    @Test
+    void handlesScanAndFirstFollowUsingTheQrScene() throws Exception {
+        when(admin.acceptScan("employee-qr", "openid-test")).thenReturn(true);
+        postEvent("""
+                <xml><MsgType>event</MsgType><Event>SCAN</Event><FromUserName>openid-test</FromUserName>
+                <EventKey>employee-qr</EventKey></xml>
+                """);
+        postEvent("""
+                <xml><MsgType>event</MsgType><Event>subscribe</Event><FromUserName>openid-test</FromUserName>
+                <EventKey>qrscene_employee-qr</EventKey></xml>
+                """);
+        verify(admin, times(2)).acceptScan("employee-qr", "openid-test");
+        verifyNoInteractions(bindings);
     }
 
     private void postEvent(String xml) throws Exception {

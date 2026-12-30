@@ -1,5 +1,6 @@
 package com.abt.sys.service.impl;
 
+import com.abt.sys.exception.BusinessException;
 import com.abt.sys.service.WeChatOfficialAccountMessageService;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -41,6 +42,12 @@ public class WeChatOfficialAccountMessageServiceImpl implements WeChatOfficialAc
     private final String appSecret;
     private CachedToken cachedToken;
 
+    @Value("${wechat.official-account.mini-program-app-id:}")
+    private String miniProgramAppId;
+
+    @Value("${wechat.official-account.mini-program-app-secret:}")
+    private String miniProgramAppSecret;
+
     @Autowired
     public WeChatOfficialAccountMessageServiceImpl(ObjectMapper objectMapper,
             @Value("${wechat.official-account.app-id:}") String appId,
@@ -56,6 +63,97 @@ public class WeChatOfficialAccountMessageServiceImpl implements WeChatOfficialAc
         this.apiRoot = apiRoot;
         this.appId = appId;
         this.appSecret = appSecret;
+    }
+
+    @Override
+    public String findMiniProgramUnionId(String code) {
+        if (isBlank(miniProgramAppId) || isBlank(miniProgramAppSecret)) {
+            throw new BusinessException("小程序微信绑定尚未配置");
+        }
+        URI uri = UriComponentsBuilder.fromUri(apiRoot.resolve("/sns/jscode2session"))
+                .queryParam("appid", "{appId}").queryParam("secret", "{secret}")
+                .queryParam("js_code", "{code}").queryParam("grant_type", "authorization_code")
+                .encode().buildAndExpand(miniProgramAppId, miniProgramAppSecret, code).toUri();
+        IdentityResponse identity = readIdentity(uri);
+        if (isBlank(identity.unionId())) {
+            throw new BusinessException("微信未返回统一身份，请确认小程序已关联微信开放平台");
+        }
+        return identity.unionId();
+    }
+
+    @Override
+    public String findFollowerUnionId(String openId) {
+        IdentityResponse identity = findFollower(openId);
+        return Integer.valueOf(1).equals(identity.subscribe()) ? identity.unionId() : null;
+    }
+
+    @Override
+    public boolean isVerifiedFollower(String openId) {
+        IdentityResponse identity = findFollower(openId);
+        return openId.equals(identity.openId()) && Integer.valueOf(1).equals(identity.subscribe());
+    }
+
+    private IdentityResponse findFollower(String openId) {
+        TokenLookup lookup = accessToken(null);
+        if (lookup.token() == null) {
+            throw new BusinessException("暂时无法获取公众号接口凭据");
+        }
+        URI uri = UriComponentsBuilder.fromUri(apiRoot.resolve("/cgi-bin/user/info"))
+                .queryParam("access_token", "{token}").queryParam("openid", "{openId}")
+                .encode().buildAndExpand(lookup.token().value(), openId).toUri();
+        return readIdentity(uri);
+    }
+
+    @Override
+    public String createBindingQr(String scene, int expiresIn) {
+        TokenLookup lookup = accessToken(null);
+        if (lookup.token() == null) throw new BusinessException("暂时无法获取公众号接口凭据");
+        URI uri = UriComponentsBuilder.fromUri(apiRoot.resolve("/cgi-bin/qrcode/create"))
+                .queryParam("access_token", "{token}").encode().buildAndExpand(lookup.token().value()).toUri();
+        var payload = Map.of("expire_seconds", expiresIn, "action_name", "QR_STR_SCENE",
+                "action_info", Map.of("scene", Map.of("scene_str", scene)));
+        try {
+            QrResponse response = post(uri, payload, QrResponse.class);
+            if (response != null && !isBlank(response.ticket())) {
+                return UriComponentsBuilder.fromUriString("https://mp.weixin.qq.com/cgi-bin/showqrcode")
+                        .queryParam("ticket", "{ticket}").encode().buildAndExpand(response.ticket()).toUriString();
+            }
+            log.warn("微信拒绝生成绑定二维码，微信错误码={}", response == null ? null : response.errorCode());
+        } catch (IOException ex) {
+            log.warn("生成微信绑定二维码失败，异常类型={}", ex.getClass().getSimpleName());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        throw new BusinessException("生成服务号绑定二维码失败，请稍后再试");
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record QrResponse(String ticket, @JsonProperty("errcode") Integer errorCode) {
+    }
+
+    private IdentityResponse readIdentity(URI uri) {
+        try {
+            var request = HttpRequest.newBuilder(uri).timeout(REQUEST_TIMEOUT).GET().build();
+            var response = httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() == 200) {
+                var result = objectMapper.readValue(response.body(), IdentityResponse.class);
+                if (result.errorCode() == null || result.errorCode() == 0) {
+                    return result;
+                }
+                log.warn("微信身份接口拒绝请求，微信错误码={}", result.errorCode());
+            }
+        } catch (IOException ex) {
+            log.warn("查询微信身份失败，异常类型={}", ex.getClass().getSimpleName());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+        throw new BusinessException("获取微信身份失败，请稍后再试");
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record IdentityResponse(@JsonProperty("unionid") String unionId,
+                                    @JsonProperty("openid") String openId, Integer subscribe,
+                                    @JsonProperty("errcode") Integer errorCode) {
     }
 
     @Override

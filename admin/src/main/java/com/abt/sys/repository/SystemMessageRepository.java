@@ -17,6 +17,9 @@ import java.util.Optional;
 public interface SystemMessageRepository extends JpaRepository<SystemMessage, String> {
     Optional<SystemMessage> findByIdAndToIdAndTypeIdAndToStatusIn(String id, String toId, String typeId, List<Integer> statuses);
 
+    List<SystemMessage> findByIdInAndToIdAndTypeIdAndToStatusIn(
+            List<String> ids, String toId, String typeId, List<Integer> statuses);
+
     @Query("""
             select s from SystemMessage s
             where s.toId = :userId and s.typeId = :typeId and s.toStatus in :statuses

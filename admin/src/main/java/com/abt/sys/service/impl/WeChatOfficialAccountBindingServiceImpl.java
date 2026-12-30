@@ -3,16 +3,17 @@ package com.abt.sys.service.impl;
 import com.abt.common.util.TokenUtil;
 import com.abt.sys.exception.BusinessException;
 import com.abt.sys.model.dto.UserView;
-import com.abt.sys.model.dto.WeChatOfficialAccountBindingCodeView;
-import com.abt.sys.model.dto.WeChatOfficialAccountBindingStatus;
 import com.abt.sys.model.entity.WeChatOfficialAccountBinding;
-import com.abt.sys.model.entity.WeChatOfficialAccountBindingCode;
+import com.abt.sys.model.entity.WeChatOfficialAccountUnionBinding;
+import com.abt.sys.model.dto.WeChatOfficialAccountBindingStatus;
+import com.abt.sys.model.dto.WeChatOfficialAccountBindingStatus.FollowStatus;
 import com.abt.sys.repository.EmployeeRepository;
-import com.abt.sys.repository.WeChatOfficialAccountBindingCodeRepository;
+import com.abt.sys.repository.WeChatOfficialAccountBindQrRepository;
 import com.abt.sys.repository.WeChatOfficialAccountBindingRepository;
+import com.abt.sys.repository.WeChatOfficialAccountUnionBindingRepository;
 import com.abt.sys.service.WeChatOfficialAccountBindingService;
+import com.abt.sys.service.WeChatOfficialAccountMessageService;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
@@ -21,25 +22,30 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.UUID;
 
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
-/** 核验内部员工和公众号消息发送者，并确认绑定关系。 */
+/** 管理内部员工服务号绑定与关注状态。 */
 @Service
 public class WeChatOfficialAccountBindingServiceImpl implements WeChatOfficialAccountBindingService {
-    private static final int CODE_VALID_MINUTES = 5;
+    private static final int REQUEST_LIFETIME_MINUTES = 15;
 
     private final EmployeeRepository employees;
     private final WeChatOfficialAccountBindingRepository bindings;
-    private final WeChatOfficialAccountBindingCodeRepository codes;
+    private final WeChatOfficialAccountUnionBindingRepository identities;
+    private final WeChatOfficialAccountMessageService weChat;
+    private final WeChatOfficialAccountBindQrRepository codes;
     private final String appId;
 
     public WeChatOfficialAccountBindingServiceImpl(EmployeeRepository employees,
-            WeChatOfficialAccountBindingRepository bindings, WeChatOfficialAccountBindingCodeRepository codes,
+            WeChatOfficialAccountBindingRepository bindings,
+            WeChatOfficialAccountUnionBindingRepository identities,
+            WeChatOfficialAccountMessageService weChat, WeChatOfficialAccountBindQrRepository codes,
             @Value("${wechat.official-account.app-id:}") String appId) {
         this.employees = employees;
         this.bindings = bindings;
+        this.identities = identities;
+        this.weChat = weChat;
         this.codes = codes;
         this.appId = appId;
     }
@@ -47,75 +53,54 @@ public class WeChatOfficialAccountBindingServiceImpl implements WeChatOfficialAc
     @Override
     @Transactional(readOnly = true)
     public WeChatOfficialAccountBindingStatus findStatus() {
-        String userId = currentEmployeeId();
-        boolean configured = !isBlank(appId);
-        return new WeChatOfficialAccountBindingStatus(configured,
-                configured && bindings.existsByAppIdAndUserId(appId, userId));
+        return statusFor(currentEmployeeId());
     }
 
-    @Override
-    @Transactional
-    public WeChatOfficialAccountBindingCodeView createCode() {
-        String userId = currentEmployeeId();
+    private WeChatOfficialAccountBindingStatus statusFor(String userId) {
         if (isBlank(appId)) {
-            throw new BusinessException("尚未配置微信服务号 AppID");
+            return new WeChatOfficialAccountBindingStatus(false, false, FollowStatus.UNKNOWN);
         }
-        if (bindings.existsByAppIdAndUserId(appId, userId)) {
-            throw new BusinessException("当前员工已绑定该公众号");
-        }
-
-        LocalDateTime now = LocalDateTime.now();
-        codes.deleteExpired(now);
-        WeChatOfficialAccountBindingCode request = new WeChatOfficialAccountBindingCode();
-        request.setCode(UUID.randomUUID().toString().replace("-", ""));
-        request.setUserId(userId);
-        request.setAppId(appId);
-        request.setExpiresAt(now.plusMinutes(CODE_VALID_MINUTES));
-        codes.save(request);
-        return new WeChatOfficialAccountBindingCodeView(request.getCode(), request.getExpiresAt());
+        return bindings.findFollowedByAppIdAndUserId(appId, userId)
+                .map(followed -> new WeChatOfficialAccountBindingStatus(true, true,
+                        followed ? FollowStatus.FOLLOWED : FollowStatus.NOT_FOLLOWED))
+                .orElseGet(() -> new WeChatOfficialAccountBindingStatus(true, false, FollowStatus.UNKNOWN));
     }
 
     @Override
     @Transactional
-    public WeChatOfficialAccountBindingStatus confirm(String code) {
+    public WeChatOfficialAccountBindingStatus startBinding(String code) {
         String userId = currentEmployeeId();
-        WeChatOfficialAccountBindingCode request = codes.findForUpdate(code, appId)
-                .filter(item -> userId.equals(item.getUserId()) && item.getExpiresAt().isAfter(LocalDateTime.now()))
-                .orElseThrow(() -> new BusinessException("绑定码无效或已过期，请重新获取"));
-        if (request.getOpenId() == null) {
-            throw new BusinessException("尚未收到公众号绑定消息，请发送绑定码后再确认");
+        var current = statusFor(userId);
+        if (!current.configured()) {
+            throw new BusinessException("公众号提醒尚未配置");
         }
-        if (bindings.existsByAppIdAndUserId(appId, userId)
-                || bindings.existsByAppIdAndOpenId(appId, request.getOpenId())) {
-            throw new BusinessException("当前员工或微信账号已有公众号绑定");
+        if (current.bound()) {
+            return current;
         }
-        WeChatOfficialAccountBinding binding = new WeChatOfficialAccountBinding();
-        binding.setUserId(userId);
-        binding.setAppId(appId);
-        binding.setOpenId(request.getOpenId());
-        binding.setBoundTime(LocalDateTime.now());
-        try {
-            bindings.saveAndFlush(binding);
-        } catch (DataIntegrityViolationException ex) {
-            throw new BusinessException("当前员工或微信账号已有公众号绑定");
-        }
-        codes.delete(request);
-        return new WeChatOfficialAccountBindingStatus(true, true);
-    }
 
-    @Override
-    @Transactional
-    public void recordVerifiedSender(String code, String openId) {
-        codes.findForUpdate(code, appId)
-                .filter(item -> item.getOpenId() == null && item.getExpiresAt().isAfter(LocalDateTime.now()))
-                .ifPresent(item -> item.setOpenId(openId));
+        var identity = lockIdentity(weChat.findMiniProgramUnionId(code));
+        LocalDateTime now = LocalDateTime.now();
+        if (isPending(identity, now) && !userId.equals(identity.getUserId())) {
+            throw new BusinessException("当前微信已有其他员工的绑定请求，请稍后重试");
+        }
+        identity.setUserId(userId);
+        identity.setExpiresAt(now.plusMinutes(REQUEST_LIFETIME_MINUTES));
+        if (!isBlank(identity.getOpenId())) {
+            if (bindings.existsByAppIdAndOpenId(appId, identity.getOpenId())) {
+                throw new BusinessException("此微信已绑定员工账号，请先解除原绑定");
+            }
+            completeBinding(identity, now);
+        }
+        identities.save(identity);
+        return statusFor(userId);
     }
 
     @Override
     @Transactional
     public void unbind() {
         String userId = currentEmployeeId();
-        codes.deleteForUser(appId, userId);
+        codes.cancelPending(appId + ":" + userId);
+        identities.clearRequests(appId, userId);
         bindings.deleteBinding(appId, userId);
     }
 
@@ -123,9 +108,54 @@ public class WeChatOfficialAccountBindingServiceImpl implements WeChatOfficialAc
     @Transactional
     public void updateFollowStatus(String openId, boolean followed) {
         if (!followed) {
-            codes.clearVerifiedSender(appId, openId);
+            identities.clearFollower(appId, openId);
+        } else {
+            String unionId = weChat.findFollowerUnionId(openId);
+            if (!isBlank(unionId)) {
+                var identity = lockIdentity(unionId);
+                identity.setOpenId(openId);
+                LocalDateTime now = LocalDateTime.now();
+                if (isPending(identity, now)) {
+                    completeBinding(identity, now);
+                }
+                identities.save(identity);
+            }
         }
         bindings.updateFollowStatus(appId, openId, followed);
+    }
+
+    private WeChatOfficialAccountUnionBinding lockIdentity(String unionId) {
+        if (isBlank(unionId) || !unionId.matches("[A-Za-z0-9_-]{1,128}")) {
+            throw new BusinessException("微信未返回有效的统一身份");
+        }
+        String key = appId + ":" + unionId;
+        return identities.findForBinding(key).orElseGet(() -> {
+            var identity = new WeChatOfficialAccountUnionBinding();
+            identity.setId(key);
+            identity.setAppId(appId);
+            return identity;
+        });
+    }
+
+    private boolean isPending(WeChatOfficialAccountUnionBinding identity, LocalDateTime now) {
+        return identity.getUserId() != null && identity.getExpiresAt() != null
+                && identity.getExpiresAt().isAfter(now);
+    }
+
+    private void completeBinding(WeChatOfficialAccountUnionBinding identity, LocalDateTime now) {
+        String userId = identity.getUserId();
+        if (!employees.findActiveWorkflowCopyRecipients(List.of(userId)).isEmpty()
+                && !bindings.existsByAppIdAndUserId(appId, userId)
+                && !bindings.existsByAppIdAndOpenId(appId, identity.getOpenId())) {
+            var binding = new WeChatOfficialAccountBinding();
+            binding.setUserId(userId);
+            binding.setAppId(appId);
+            binding.setOpenId(identity.getOpenId());
+            binding.setBoundTime(now);
+            bindings.saveAndFlush(binding);
+        }
+        identity.setUserId(null);
+        identity.setExpiresAt(null);
     }
 
     private String currentEmployeeId() {

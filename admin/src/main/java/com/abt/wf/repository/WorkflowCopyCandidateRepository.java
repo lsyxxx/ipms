@@ -5,6 +5,7 @@ import com.abt.wf.entity.WorkflowCopyCase;
 import com.abt.wf.entity.act.ActHiProcInst;
 import com.abt.wf.model.WorkflowCopyCandidate;
 import com.abt.wf.model.WorkflowCopyType;
+import com.abt.wf.entity.WorkflowBase;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,10 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class WorkflowCopyCandidateRepository {
     private final EntityManager entityManager;
+
+    public WorkflowBase findDocument(WorkflowCopyType type, String entityId) {
+        return entityManager.find(type.getEntityClass(), entityId);
+    }
 
     public void insertCase(WorkflowCopyCase copyCase) {
         entityManager.persist(copyCase);

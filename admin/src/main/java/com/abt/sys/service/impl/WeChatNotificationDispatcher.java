@@ -22,7 +22,6 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import org.springframework.web.util.UriUtils;
 
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -32,15 +31,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.abt.sys.service.WeChatOfficialAccountMessageService.SendStatus.NOT_SENT;
 import static com.abt.wf.config.Constants.VAR_KEY_ENTITY;
-import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** 从持久化队列发送微信通知，等待外部接口时不持有业务事务。 */
 @Component
 @Slf4j
 public class WeChatNotificationDispatcher {
     private static final DateTimeFormatter EVENT_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    private static final String LIST_PAGE = "pages/internal/oa-todo/index";
-    private static final String DETAIL_PAGE = "pages/internal/oa-finance/oa-detail/index";
+    private static final String NOTIFICATION_ENTRY = "pages/index/index?oaEntry=";
     private static final String TEMPLATE_TITLE = "审批申请待处理提醒";
 
     private final WeChatNotificationService notifications;
@@ -143,7 +140,7 @@ public class WeChatNotificationDispatcher {
         }
         var request = new TemplateMessage(delivery.openId(), template.getId(),
                 templateData(template, delivery, type, businessId, todo, details),
-                miniProgram(delivery, type, businessId, todo));
+                miniProgram(todo));
         notifications.finish(delivery.id(), messages.sendTemplateMessage(request));
     }
 
@@ -203,19 +200,9 @@ public class WeChatNotificationDispatcher {
         return text.substring(0, end).stripTrailing();
     }
 
-    private MiniProgram miniProgram(Delivery delivery, WorkflowNotificationType type, String businessId, boolean todo) {
+    private MiniProgram miniProgram(boolean todo) {
         String appId = properties.getMiniProgramAppId();
-        if (StringUtils.isBlank(appId)) {
-            return null;
-        }
-        if (todo) {
-            return new MiniProgram(appId, LIST_PAGE);
-        }
-        String page = LIST_PAGE + "?tab=copy";
-        if (type != null && StringUtils.isNotBlank(businessId)) {
-            page = DETAIL_PAGE + "?id=" + UriUtils.encode(businessId, UTF_8) + "&type=" + type.miniProgramType();
-            page += "&copyInbox=1&copyMessageId=" + UriUtils.encode(delivery.event().sourceId(), UTF_8);
-        }
-        return new MiniProgram(appId, page);
+        return StringUtils.isBlank(appId) ? null
+                : new MiniProgram(appId, NOTIFICATION_ENTRY + (todo ? "todo" : "copy"));
     }
 }

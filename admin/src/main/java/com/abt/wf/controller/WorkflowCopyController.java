@@ -38,10 +38,10 @@ public class WorkflowCopyController {
     }
 
     @GetMapping("/delivery/find-page")
-    public R<Page<DeliveryView>> findDeliveries(@RequestParam(required = false) String processInstanceId,
-                                                @PageableDefault(sort = "id",
+    public R<Page<DeliveryView>> findDeliveries(@Valid @ModelAttribute DeliveryQuery filter,
+                                                @PageableDefault(sort = {"sentTime", "id"},
                                                         direction = Sort.Direction.DESC) Pageable pageable) {
-        return R.success(service.findDeliveries(processInstanceId, pageable));
+        return R.success(service.findDeliveries(filter, pageable));
     }
 
     @PostMapping("/delivery/retry/{id}")
@@ -55,6 +55,11 @@ public class WorkflowCopyController {
                                              @RequestParam(required = false) String processKey,
                                              @PageableDefault Pageable pageable) {
         return R.success(service.findMessages(unreadOnly, processKey, pageable));
+    }
+
+    @GetMapping("/message/find-by-ids")
+    public R<List<MessageView>> findMessagesByIds(@RequestParam List<String> ids) {
+        return R.success(service.findMessagesByIds(ids));
     }
 
     @GetMapping("/message/find-unread-count")

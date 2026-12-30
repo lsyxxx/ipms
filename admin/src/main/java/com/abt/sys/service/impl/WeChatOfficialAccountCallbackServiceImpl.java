@@ -2,6 +2,7 @@ package com.abt.sys.service.impl;
 
 import com.abt.sys.model.dto.WeChatOfficialAccountCallbackQuery;
 import com.abt.sys.service.WeChatOfficialAccountBindingService;
+import com.abt.sys.service.WeChatOfficialAccountBindingAdminService;
 import com.abt.sys.service.WeChatOfficialAccountCallbackService;
 import com.abt.sys.service.WeChatNotificationService;
 import lombok.extern.slf4j.Slf4j;
@@ -27,13 +28,12 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
-import java.util.Locale;
 import java.util.regex.Pattern;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
-/** 验证微信签名，解密安全模式消息并识别员工发送的绑定码。 */
+/** 处理微信服务号关注事件与模板消息投递回执。 */
 @Service
 @Slf4j
 public class WeChatOfficialAccountCallbackServiceImpl implements WeChatOfficialAccountCallbackService {
@@ -41,23 +41,24 @@ public class WeChatOfficialAccountCallbackServiceImpl implements WeChatOfficialA
     private static final int WECHAT_PADDING_BLOCK_SIZE = 32;
     private static final int WECHAT_RANDOM_PREFIX_LENGTH = 16;
     private static final long CALLBACK_CLOCK_SKEW_SECONDS = 300;
-    private static final Pattern BIND_COMMAND = Pattern.compile("^绑定\\s*([0-9a-fA-F]{32})$");
     private static final Pattern OPEN_ID = Pattern.compile("[a-zA-Z0-9_-]{1,128}");
     private static final Pattern MESSAGE_ID = Pattern.compile("[0-9]{1,64}");
 
     private final WeChatOfficialAccountBindingService bindings;
     private final WeChatNotificationService notifications;
+    private final WeChatOfficialAccountBindingAdminService bindingAdmin;
     private final String appId;
     private final String callbackToken;
     private final byte[] aesKey;
 
     public WeChatOfficialAccountCallbackServiceImpl(WeChatOfficialAccountBindingService bindings,
-            WeChatNotificationService notifications,
+            WeChatNotificationService notifications, WeChatOfficialAccountBindingAdminService bindingAdmin,
             @Value("${wechat.official-account.app-id:}") String appId,
             @Value("${wechat.official-account.callback-token:}") String callbackToken,
             @Value("${wechat.official-account.encoding-aes-key:}") String encodingAesKey) {
         this.bindings = bindings;
         this.notifications = notifications;
+        this.bindingAdmin = bindingAdmin;
         this.appId = appId;
         this.callbackToken = callbackToken;
         this.aesKey = decodeAesKey(encodingAesKey);
@@ -88,13 +89,7 @@ public class WeChatOfficialAccountCallbackServiceImpl implements WeChatOfficialA
             return false;
         }
 
-        if ("text".equals(field(message, "MsgType"))) {
-            var command = BIND_COMMAND.matcher(field(message, "Content").strip());
-            String openId = field(message, "FromUserName");
-            if (command.matches() && OPEN_ID.matcher(openId).matches()) {
-                bindings.recordVerifiedSender(command.group(1).toLowerCase(Locale.ROOT), openId);
-            }
-        } else if ("event".equals(field(message, "MsgType"))) {
+        if ("event".equals(field(message, "MsgType"))) {
             handleEvent(message);
         }
         return true;
@@ -108,11 +103,16 @@ public class WeChatOfficialAccountCallbackServiceImpl implements WeChatOfficialA
             if (MESSAGE_ID.matcher(messageId).matches() && !isBlank(status)) {
                 notifications.recordReceipt(messageId, "success".equals(status));
             }
-        } else if ("subscribe".equals(event) || "unsubscribe".equals(event)) {
+        } else if ("subscribe".equals(event) || "unsubscribe".equals(event) || "SCAN".equals(event)) {
             String openId = field(message, "FromUserName");
-            if (OPEN_ID.matcher(openId).matches()) {
-                bindings.updateFollowStatus(openId, "subscribe".equals(event));
+            if (!OPEN_ID.matcher(openId).matches()) return;
+            boolean subscribe = "subscribe".equals(event);
+            String eventKey = field(message, "EventKey");
+            if ((subscribe && eventKey.startsWith("qrscene_")) || "SCAN".equals(event)) {
+                String scene = subscribe ? eventKey.substring("qrscene_".length()) : eventKey;
+                if (bindingAdmin.acceptScan(scene, openId)) return;
             }
+            if (subscribe || "unsubscribe".equals(event)) bindings.updateFollowStatus(openId, subscribe);
         }
     }
 

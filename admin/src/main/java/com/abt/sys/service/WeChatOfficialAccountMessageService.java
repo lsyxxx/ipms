@@ -5,6 +5,18 @@ import java.util.Map;
 /** 微信服务号模板消息的公共发送接口。 */
 public interface WeChatOfficialAccountMessageService {
 
+    /** 使用小程序登录凭证读取经微信核实的 UnionID。 */
+    String findMiniProgramUnionId(String code);
+
+    /** 获取已关注者的 UnionID，资料不含 UnionID 时返回空值。 */
+    String findFollowerUnionId(String openId);
+
+    /** 核实服务号 OpenID 存在且目前仍关注。 */
+    boolean isVerifiedFollower(String openId);
+
+    /** 生成带指定场景值的临时服务号二维码，返回图片地址。 */
+    String createBindingQr(String scene, int expiresIn);
+
     /** 按已开通的服务号模板发送一条消息，使用服务号下的收件人 OpenID。 */
     SendResult sendTemplateMessage(TemplateMessage message);
 

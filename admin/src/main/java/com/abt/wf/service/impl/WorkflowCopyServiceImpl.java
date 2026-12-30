@@ -34,6 +34,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.List;
 import java.util.Optional;
 
@@ -52,6 +55,8 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
     private static final int BATCH_SIZE = 100;
     private static final List<WorkflowCopyStatus> SENDABLE = List.of(PENDING, RETRY);
     private static final TypeReference<List<String>> RECIPIENT_IDS_TYPE = new TypeReference<>() {};
+
+    private static final TypeReference<Map<String, Object>> COPY_FIELDS_TYPE = new TypeReference<>() {};
 
     private final WorkflowCopyProperties properties;
     private final WorkflowCopyConfigRepository configs;
@@ -108,13 +113,31 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<DeliveryView> findDeliveries(String processInstanceId, Pageable pageable) {
+    public Page<DeliveryView> findDeliveries(DeliveryQuery filter, Pageable pageable) {
         requireAdmin();
-        Page<WorkflowCopyDelivery> page = processInstanceId == null ? deliveries.findAll(pageable)
-                : deliveries.findByMainId(processInstanceId, pageable);
-        return page.map(row -> new DeliveryView(row.getId(), row.getMainId(), row.getUserId(), row.getStatus(),
+        var from = filter.getSentFrom();
+        var to = filter.getSentTo();
+        if (from != null && to != null && from.isAfter(to)) {
+            throw new BusinessException("发送时间的开始日期不能晚于结束日期");
+        }
+        var page = deliveries.findPage(StringUtils.trimToNull(filter.getProcessInstanceId()),
+                StringUtils.trimToNull(filter.getRecipientId()), containsPattern(filter.getDocumentNo()),
+                StringUtils.trimToNull(filter.getProcessKey()), containsPattern(filter.getContent()), filter.getStatus(),
+                from == null ? null : from.atStartOfDay(), to == null ? null : to.plusDays(1).atStartOfDay(),
+                pageable);
+        return page.map(row -> new DeliveryView(row.getId(), row.getProcessInstanceId(), row.getUserId(), row.getStatus(),
                 row.getFailureCount(), row.getLastAttemptTime(), row.getNextAttemptTime(), row.getLastError(),
-                row.getSentTime(), row.getMessageId()));
+                row.getSentTime(), row.getMessageId(), row.getRecipientName(), row.getDocumentNo(),
+                row.getProcessKey(), WorkflowCopyType.findByKey(row.getProcessKey()).map(WorkflowCopyType::getLabel)
+                        .orElse(row.getProcessKey()), row.getContent()));
+    }
+
+    private String containsPattern(String value) {
+        String text = StringUtils.trimToNull(value);
+        if (text == null) {
+            return null;
+        }
+        return "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_").replace("[", "![") + "%";
     }
 
     @Override
@@ -123,8 +146,23 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
         PageRequest page = PageRequest.of(pageable.getPageNumber(), Math.min(pageable.getPageSize(), BATCH_SIZE),
                 Sort.by(Sort.Direction.DESC, "createTime", "id"));
         List<Integer> statuses = unreadOnly ? List.of(STATUS_UNREAD) : List.of(STATUS_UNREAD, STATUS_READ);
-        return messageRepository.findCopyPage(TokenUtil.getUseridFromAuthToken(), SYSMSG_TYPE_ID_COPY, statuses,
-                StringUtils.trimToNull(processKey), page).map(this::messageView);
+        String userId = TokenUtil.getUseridFromAuthToken();
+        var records = messageRepository.findCopyPage(userId, SYSMSG_TYPE_ID_COPY, statuses,
+                StringUtils.trimToNull(processKey), page);
+        var snapshots = findSnapshots(userId, records.getContent());
+        return records.map(message -> messageView(message, snapshots.get(message.getId())));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MessageView> findMessagesByIds(List<String> ids) {
+        if (ids.isEmpty()) return List.of();
+        if (ids.size() > BATCH_SIZE) throw new BusinessException("一次最多查询100条抄送消息");
+        String userId = TokenUtil.getUseridFromAuthToken();
+        var records = messageRepository.findByIdInAndToIdAndTypeIdAndToStatusIn(ids, userId,
+                SYSMSG_TYPE_ID_COPY, List.of(STATUS_UNREAD, STATUS_READ));
+        var snapshots = findSnapshots(userId, records);
+        return records.stream().map(message -> messageView(message, snapshots.get(message.getId()))).toList();
     }
 
     @Override
@@ -148,18 +186,48 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
         }
     }
 
-    private MessageView messageView(SystemMessage message) {
-        WorkflowSummary summary = null;
+    private Map<String, WorkflowCopyCase> findSnapshots(String userId, List<SystemMessage> records) {
+        var ids = records.stream().map(SystemMessage::getId).filter(Objects::nonNull).toList();
+        Map<String, WorkflowCopyCase> snapshots = new HashMap<>();
+        if (!ids.isEmpty()) {
+            cases.findMessageSnapshots(userId, ids).forEach(row -> snapshots.put(row.getMessageId(), row.getCopyCase()));
+        }
+        return snapshots;
+    }
+
+    private MessageView messageView(SystemMessage message, WorkflowCopyCase snapshot) {
+        String label = WorkflowCopyType.findByKey(message.getService()).map(WorkflowCopyType::getLabel).orElse(null);
+        var extra = snapshot == null ? Map.<String, Object>of() : copyFields(snapshot);
+        WorkflowSummary summary = snapshot == null ? readLegacySummary(message)
+                : WorkflowSummary.fromCase(snapshot, label, department(extra));
+        String content = summary == null ? message.getContent() : summary.approvedCopyContent(label);
+        return new MessageView(message.getId(), message.getService(), message.getEntityId(), message.getTitle(),
+                content, message.getToStatus(), message.getCreateTime(), message.getHref(), message.getReadTime(),
+                summary, extra);
+    }
+
+    private WorkflowSummary readLegacySummary(SystemMessage message) {
         if (StringUtils.isNotBlank(message.getWorkflowSummary())) {
             try {
-                summary = (WorkflowSummary) JsonUtil.toObject(message.getWorkflowSummary(), WorkflowSummary.class);
+                return (WorkflowSummary) JsonUtil.toObject(message.getWorkflowSummary(), WorkflowSummary.class);
             } catch (JsonProcessingException ex) {
                 log.error("无法读取抄送摘要，消息ID={}", message.getId());
             }
         }
-        return new MessageView(message.getId(), message.getService(), message.getEntityId(), message.getTitle(),
-                message.getContent(), message.getToStatus(), message.getCreateTime(), message.getHref(),
-                message.getReadTime(), summary);
+        return null;
+    }
+
+    private Map<String, Object> copyFields(WorkflowCopyCase copyCase) {
+        try {
+            return Optional.ofNullable(JsonUtil.toObject(copyCase.getContent(), COPY_FIELDS_TYPE)).orElseGet(Map::of);
+        } catch (BusinessException ex) {
+            log.warn("无法读取抄送附加字段，流程实例ID={}", copyCase.getProcessInstanceId());
+            return Map.of();
+        }
+    }
+
+    private String department(Map<String, Object> fields) {
+        return fields.get("departmentName") instanceof String name ? name : null;
     }
 
     @Override
@@ -259,15 +327,23 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
         }
         WorkflowCopyCase copyCase = cases.findById(task.getMainId()).orElseThrow();
         WorkflowCopyType type = WorkflowCopyType.fromKey(copyCase.getProcessKey());
-        var message = messages.createDefaultCopyMessage(task.getUserId(), user.get().getName(), "",
-                type.getLabel() + "已审批通过并办结，单据 ID：" + copyCase.getEntityId(), type.getKey());
+        WorkflowSummary summary = copyCase.getContent() == null ? null
+                : WorkflowSummary.fromCase(copyCase, type.getLabel(), department(copyFields(copyCase)));
+        String content = summary == null ? type.getLabel() + "已审批通过并办结，单据 ID：" + copyCase.getEntityId()
+                : summary.approvedCopyContent(type.getLabel());
+        var message = messages.createDefaultCopyMessage(task.getUserId(), user.get().getName(), "", content, type.getKey());
         message.setTitle("抄送提醒");
         message.setEntityId(copyCase.getEntityId());
-        HistoricVariableInstance summary = historyService.createHistoricVariableInstanceQuery()
-                .processInstanceId(copyCase.getProcessInstanceId()).variableName(WorkflowSummary.VARIABLE)
-                .disableCustomObjectDeserialization().singleResult();
-        if (summary != null && summary.getValue() instanceof String value) {
-            message.setWorkflowSummary(value);
+        if (summary != null) {
+            message.setWorkflowSummary(JsonUtil.convertJson(summary));
+        } else {
+            HistoricVariableInstance previous = historyService.createHistoricVariableInstanceQuery()
+                    .processInstanceId(copyCase.getProcessInstanceId()).variableName(WorkflowSummary.VARIABLE)
+                    .disableCustomObjectDeserialization().singleResult();
+            if (previous != null && previous.getValue() instanceof String value) {
+                message.setWorkflowSummary(value);
+                message.setContent(messageView(message, null).content());
+            }
         }
         messages.sendMessage(message);
         task.setStatus(SENT);
@@ -292,6 +368,7 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
 
     private List<Long> generateTasks(WorkflowCopyCase copyCase) {
         WorkflowCopyType type = WorkflowCopyType.fromKey(copyCase.getProcessKey());
+        if (copyCase.getContent() == null) captureSnapshot(copyCase, type);
         WorkflowCopyConfig config = effectiveConfig(type, copyCase.getEndTime());
         List<String> recipients = recipients(config);
         copyCase.setConfigId(config == null ? null : config.getId());
@@ -307,6 +384,17 @@ public class WorkflowCopyServiceImpl implements WorkflowCopyService {
             task.setNextAttemptTime(now);
             return task;
         }).toList()).stream().map(WorkflowCopyDelivery::getId).toList();
+    }
+
+    private void captureSnapshot(WorkflowCopyCase copyCase, WorkflowCopyType type) {
+        WorkflowBase document = candidates.findDocument(type, copyCase.getEntityId());
+        WorkflowSummary snapshot = WorkflowSummary.from(document);
+        if (snapshot == null) throw new BusinessException("办结单据不存在，无法生成抄送快照");
+        copyCase.setReason(snapshot.reason());
+        copyCase.setAmount(snapshot.amount());
+        copyCase.setApplyName(snapshot.applicantName());
+        copyCase.setApplyTime(document.getCreateDate());
+        copyCase.setContent(JsonUtil.convertJson(WorkflowSummary.copyFields(document)));
     }
 
     private WorkflowCopyCase createCase(WorkflowCopyType type, WorkflowCopyCandidate candidate) {

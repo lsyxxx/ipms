@@ -27,5 +27,17 @@ public interface WorkflowCopyCaseRepository extends JpaRepository<WorkflowCopyCa
             """)
     List<String> findDue(Collection<WorkflowCopyStatus> statuses, LocalDateTime now, Pageable pageable);
 
+    @Query("""
+            select d.messageId as messageId, c as copyCase
+            from WorkflowCopyDelivery d join WorkflowCopyCase c on c.processInstanceId = d.mainId
+            where d.userId = :userId and d.messageId in :messageIds and c.content is not null
+            """)
+    List<MessageSnapshot> findMessageSnapshots(String userId, Collection<String> messageIds);
+
+    interface MessageSnapshot {
+        String getMessageId();
+        WorkflowCopyCase getCopyCase();
+    }
+
     Page<WorkflowCopyCase> findByProcessInstanceId(String processInstanceId, Pageable pageable);
 }

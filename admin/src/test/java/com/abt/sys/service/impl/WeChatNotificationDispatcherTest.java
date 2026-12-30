@@ -45,7 +45,7 @@ class WeChatNotificationDispatcherTest {
                     workflowDocuments, new ObjectMapper(), Runnable::run);
 
     @Test
-    void buildsTemplateAndRoutesToTheExistingCopyDetail() {
+    void buildsTemplateAndRoutesToTheCopyInbox() {
         properties.setEnabled(true);
         properties.setMiniProgramAppId("wx-mini");
         queued(Kind.COPY, "msg-1", "purchase", "PUR+ 1",
@@ -64,7 +64,7 @@ class WeChatNotificationDispatcherTest {
         assertEquals(TEMPLATE_ID, message.templateId());
         assertEquals(Map.of("thing7", "采购申请", "thing8", "测试申请人甲",
                 "thing18", "未记录审批事项", "thing9", "流程抄送"), message.data());
-        assertEquals("pages/internal/oa-finance/oa-detail/index?id=PUR%2B%201&type=purchase&copyInbox=1&copyMessageId=msg-1",
+        assertEquals("pages/index/index?oaEntry=copy",
                 message.miniProgram().pagePath());
         verify(notifications).finish(1L, result);
     }
@@ -90,7 +90,7 @@ class WeChatNotificationDispatcherTest {
         assertEquals(TEMPLATE_ID, message.templateId());
         assertEquals(Map.of("thing7", "款项支付", "thing8", "测试申请人乙",
                 "thing18", "支付测试设备款", "thing9", "待办审批"), message.data());
-        assertEquals("pages/internal/oa-todo/index", message.miniProgram().pagePath());
+        assertEquals("pages/index/index?oaEntry=todo", message.miniProgram().pagePath());
         verify(notifications).finish(1L, result);
     }
 

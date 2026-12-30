@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 import java.util.Arrays;
+import java.util.Optional;
 
 import static com.abt.wf.config.WorkFlowConfig.*;
 
@@ -26,7 +27,10 @@ public enum WorkflowCopyType {
     private final Class<? extends WorkflowBase> entityClass;
 
     public static WorkflowCopyType fromKey(String key) {
-        return Arrays.stream(values()).filter(type -> type.key.equals(key)).findFirst()
-                .orElseThrow(() -> new BusinessException("不支持该流程类型的抄送配置"));
+        return findByKey(key).orElseThrow(() -> new BusinessException("不支持该流程类型的抄送配置"));
+    }
+
+    public static Optional<WorkflowCopyType> findByKey(String key) {
+        return Arrays.stream(values()).filter(type -> type.key.equals(key)).findFirst();
     }
 }

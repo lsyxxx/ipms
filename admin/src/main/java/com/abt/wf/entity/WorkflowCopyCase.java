@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.Nationalized;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /** 财务办结实例的抄送生成记录。 */
@@ -30,6 +31,29 @@ public class WorkflowCopyCase {
     @Nationalized
     @Column(name = "entity_id", nullable = false, length = 64)
     private String entityId;
+
+    /** 办结时的流程事由。 */
+    @Nationalized
+    @Column(name = "reason", length = 240)
+    private String reason;
+
+    /** 办结时的流程金额。 */
+    @Column(name = "amount", precision = 19, scale = 4)
+    private BigDecimal amount;
+
+    /** 办结时保留的申请人姓名。 */
+    @Nationalized
+    @Column(name = "apply_name", length = 100)
+    private String applyName;
+
+    /** 业务单据的申请时间。 */
+    @Column(name = "apply_time")
+    private LocalDateTime applyTime;
+
+    /** 额外业务字段的 JSON 对象，空对象表示没有额外字段，NULL 表示旧记录未保存快照。 */
+    @Nationalized
+    @Column(name = "content", columnDefinition = "NVARCHAR(MAX)")
+    private String content;
 
     /** Camunda 正常办结时间。 */
     @Column(name = "end_time", nullable = false)
