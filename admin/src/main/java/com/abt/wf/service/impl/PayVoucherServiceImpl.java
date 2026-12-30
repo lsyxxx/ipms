@@ -4,6 +4,7 @@ import com.abt.common.model.RequestForm;
 import com.abt.common.util.JsonUtil;
 import com.abt.common.util.TimeUtil;
 import com.abt.finance.entity.CreditBook;
+import com.abt.finance.entity.ExpenseCategory;
 import com.abt.finance.service.CreditBookService;
 import com.abt.finance.service.ExpenseCategorySupport;
 import com.abt.finance.service.InvoiceService;
@@ -34,19 +35,25 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.abt.wf.config.Constants.*;
 import static com.abt.wf.config.WorkFlowConfig.DEF_KEY_PAY_VOUCHER;
 
 /**
- *
+ * 款项支付申请与费用分类审批。
  */
 @Service(DEF_KEY_PAY_VOUCHER)
 @Slf4j
 public class PayVoucherServiceImpl extends AbstractWorkflowCommonServiceImpl<PayVoucher, PayVoucherRequestForm> implements PayVoucherService{
+
+    private static final String EXPENSE_APPROVAL_ROUTE = "expenseApprovalRoute";
+    private static final String EXPENSE_APPROVAL_GATEWAY = "Gateway_1lg9a20";
+    private static final Set<String> EXPENSE_APPROVAL_ROUTES = Set.of("DAILY", "FIXED", "BULK", "MARKET", "PRJ_STLM");
 
     private final IdentityService identityService;
     private final UserService userService;
@@ -97,15 +104,59 @@ public class PayVoucherServiceImpl extends AbstractWorkflowCommonServiceImpl<Pay
     }
 
     @Override
+    @Transactional
     public PayVoucher apply(PayVoucher form) {
         // 兼容已打开的旧表单，当前任务由新流程实例确定。
         form.setCurrentTask(null);
+        form.setExpenseCategoryId(null);
+        form.setExpenseCategoryRef(null);
         return super.apply(form);
     }
 
     @Override
     public List<UserTaskDTO> preview(PayVoucher form) {
-        return this.commonPreview(form,  form.createVarMap(), payVoucherModelInstance, form.copyList());
+        Map<String, Object> variables = createVariableMap(form);
+        // 费用分类由财务总监确认，申请预览只展示到该节点。
+        variables.put(EXPENSE_APPROVAL_ROUTE, "");
+        return this.commonPreview(form, variables, payVoucherModelInstance, form.copyList());
+    }
+
+    @Override
+    @Transactional
+    public void approve(PayVoucher form) {
+        try {
+            super.approve(form);
+        } finally {
+            clearAuthUser();
+        }
+    }
+
+    @Override
+    void beforePass(PayVoucher form, PayVoucher entity, Task task) {
+        if (!PAY_TASK_FINMGR.equals(task.getTaskDefinitionKey())
+                || repositoryService.getBpmnModelInstance(task.getProcessDefinitionId())
+                        .getModelElementById(EXPENSE_APPROVAL_GATEWAY) == null) {
+            return;
+        }
+        String categoryId = form.getExpenseCategoryId();
+        if (StringUtils.isBlank(categoryId)) {
+            throw new BusinessException("请在财务审批时确认费用分类");
+        }
+        String route = resolveExpenseApprovalRoute(entity, categoryId);
+        runtimeService.setVariable(task.getProcessInstanceId(), EXPENSE_APPROVAL_ROUTE, route);
+    }
+
+    /** 按费用分类主数据读取支付流程支持的路径编码。 */
+    private String resolveExpenseApprovalRoute(PayVoucher voucher, String categoryId) {
+        ExpenseCategory category = expenseCategorySupport.fillForApproval(voucher, categoryId);
+        String route = StringUtils.stripToNull(category.getApprovalRouteCode());
+        if (route == null) {
+            throw new BusinessException("费用分类未配置审批路径：" + category.getName());
+        }
+        if (!EXPENSE_APPROVAL_ROUTES.contains(route)) {
+            throw new BusinessException("费用分类的审批路径不适用于款项支付：" + category.getName());
+        }
+        return route;
     }
 
     @Override

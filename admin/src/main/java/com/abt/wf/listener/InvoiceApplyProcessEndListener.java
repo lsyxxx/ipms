@@ -8,6 +8,7 @@ import com.abt.sys.exception.BusinessException;
 import com.abt.sys.model.entity.SystemErrorLog;
 import com.abt.sys.service.SystemErrorLogService;
 import com.abt.wf.config.Constants;
+import com.abt.wf.model.WorkflowCopyType;
 import com.abt.wf.entity.InvoiceApply;
 import com.abt.wf.service.InvoiceApplyService;
 import lombok.AllArgsConstructor;
@@ -28,6 +29,7 @@ import static com.abt.wf.config.Constants.SERVICE_INV;
 @Slf4j
 @AllArgsConstructor
 public class InvoiceApplyProcessEndListener implements ExecutionListener {
+    private final WorkflowCopyEventPublisher copyEvents;
     private final InvoiceApplyService invoiceApplyService;
     private final SettlementService settlementService;
     private final SystemErrorLogService systemErrorLogService;
@@ -60,6 +62,7 @@ public class InvoiceApplyProcessEndListener implements ExecutionListener {
                     settlementService.updateSaveType(SaveType.INVOICE, invoiceApply.getSettlementId());
                     settlementService.saveRef(List.of(ref), invoiceApply.getSettlementId());
                 }
+                copyEvents.publish(WorkflowCopyType.INVOICE, execution, entityId, invoiceApply);
             } catch (BusinessException e) {
                 SystemErrorLog errorLog = new SystemErrorLog();
                 errorLog.setError(e.getMessage());

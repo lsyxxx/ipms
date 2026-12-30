@@ -25,7 +25,8 @@ class ApprovalReminderServiceTest {
     private final SystemMessageRepository messages = mock(SystemMessageRepository.class);
     private final EmployeeRepository employees = mock(EmployeeRepository.class);
     private final TUserRepository users = mock(TUserRepository.class);
-    private final SystemMessageServiceImpl service = new SystemMessageServiceImpl(messages, employees, users);
+    private final SystemMessageServiceImpl service = new SystemMessageServiceImpl(messages, employees, users,
+            mock(com.abt.sys.service.WeChatNotificationService.class));
 
     @BeforeEach
     void authenticate() {

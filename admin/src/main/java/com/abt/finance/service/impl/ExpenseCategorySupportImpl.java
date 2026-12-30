@@ -21,10 +21,14 @@ public class ExpenseCategorySupportImpl implements ExpenseCategorySupport {
 
     @Override
     public void fillAndValidate(WithExpenseCategory target, String categoryId) {
-        if (StringUtils.isBlank(categoryId)) {
-            return;
+        if (StringUtils.isNotBlank(categoryId)) {
+            fillForApproval(target, categoryId);
         }
-        ExpenseCategory category = expenseCategoryRepository.findById(categoryId)
+    }
+
+    @Override
+    public ExpenseCategory fillForApproval(WithExpenseCategory target, String categoryId) {
+        ExpenseCategory category = expenseCategoryRepository.findByIdAndDeletedFalse(categoryId)
                 .orElseThrow(() -> new BusinessException("费用分类不存在(id=" + categoryId + ")"));
         if (!category.isEnabled()) {
             throw new BusinessException("费用分类已禁用: " + category.getName());
@@ -32,5 +36,6 @@ public class ExpenseCategorySupportImpl implements ExpenseCategorySupport {
         ExpenseCategoryRef ref = target.ensureRef();
         ref.setCode(category.getCode());
         ref.setName(category.getName());
+        return category;
     }
 }

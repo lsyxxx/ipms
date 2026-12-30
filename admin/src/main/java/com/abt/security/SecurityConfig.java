@@ -58,6 +58,7 @@ public class SecurityConfig {
 //                "/favicon.ico",
                 //TEST
                 "/test/**",
+                "/public/wechat/official-account/callback",
                 "/app/push/reg"
         };
     }

@@ -21,6 +21,7 @@ import com.abt.wf.entity.WorkflowBase;
 import com.abt.wf.entity.act.ActRuTask;
 import com.abt.wf.model.ReimburseExportDTO;
 import com.abt.wf.model.UserTaskDTO;
+import com.abt.wf.model.WorkflowSummary;
 import com.abt.common.model.ValidationResult;
 import com.abt.wf.service.*;
 import com.abt.wf.util.WorkFlowUtil;
@@ -106,6 +107,7 @@ public abstract class AbstractWorkflowCommonServiceImpl<T extends WorkflowBase, 
         Task task = beforeApprove(entity, form.getSubmitUserid(), decision);
         taskService.setVariable(task.getId(), VAR_KEY_DECISION, decision);
         if (WorkFlowUtil.isPass(decision)) {
+            beforePass(form, entity, task);
             passHandler(entity, task);
         } else if (WorkFlowUtil.isReject(decision)) {
             rejectHandler(entity, task);
@@ -135,6 +137,10 @@ public abstract class AbstractWorkflowCommonServiceImpl<T extends WorkflowBase, 
         final T entity = this.saveEntity(form);
         final String id = this.getEntityId(entity);
         runtimeService.setVariable(form.getProcessInstanceId(), Constants.VAR_KEY_ENTITY, id);
+        WorkflowSummary summary = WorkflowSummary.from(entity);
+        if (summary != null) {
+            runtimeService.setVariable(form.getProcessInstanceId(), WorkflowSummary.VARIABLE, JsonUtil.convertJson(summary));
+        }
 
         //-- record
         FlowOperationLog optLog = FlowOperationLog.applyLog(entity.getCreateUserid(), entity.getCreateUsername(), form, applyTask, id);
@@ -443,6 +449,10 @@ public abstract class AbstractWorkflowCommonServiceImpl<T extends WorkflowBase, 
         } catch (Exception e) {
             log.error("发送审批拒绝通知失败，单据编号: {}", id, e);
         }
+    }
+
+    /** 在审批人校验通过后、完成任务前处理通过审批的专属业务。 */
+    void beforePass(T form, T entity, Task task) {
     }
 
     public void commonPassHandler(T form, Task task, String comment, String id) {

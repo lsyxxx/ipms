@@ -21,6 +21,14 @@ public interface EmployeeRepository extends JpaRepository<EmployeeInfo, String> 
             "where e.isExit = false and u.status = 0")
     List<EmployeeInfo> findApprovalReminderRecipients();
 
+    /** 按用户 ID 查询在职、启用的抄送收件人。 */
+    @Query("""
+            select new com.abt.sys.model.entity.EmployeeInfo(u.id, e.id, e.name, e.dept)
+            from EmployeeInfo e join TUser u on u.empnum = e.jobNumber
+            where e.isExit = false and u.status = 0 and u.id in :userIds
+            """)
+    List<EmployeeInfo> findActiveWorkflowCopyRecipients(Collection<String> userIds);
+
     /**
      * 根据工号查询用户
      * @param jobNumber 用户工号

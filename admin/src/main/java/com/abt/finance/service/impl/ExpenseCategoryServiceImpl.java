@@ -3,6 +3,7 @@ package com.abt.finance.service.impl;
 import com.abt.common.exception.MissingRequiredParameterException;
 import com.abt.common.util.QueryUtil;
 import com.abt.finance.entity.ExpenseCategory;
+import com.abt.finance.model.ExpenseApprovalRouteOption;
 import com.abt.finance.model.ExpenseCategoryRequestForm;
 import com.abt.finance.model.ExpenseCategorySortItem;
 import com.abt.finance.repository.ExpenseCategoryRepository;
@@ -39,7 +40,7 @@ public class ExpenseCategoryServiceImpl implements ExpenseCategoryService {
         if (StringUtils.isBlank(id)) {
             throw new MissingRequiredParameterException("id");
         }
-        return expenseCategoryRepository.findById(id)
+        return expenseCategoryRepository.findByIdAndDeletedFalse(id)
                 .orElseThrow(() -> new BusinessException("费用分类不存在(id=" + id + ")"));
     }
 
@@ -57,30 +58,66 @@ public class ExpenseCategoryServiceImpl implements ExpenseCategoryService {
     }
 
     @Override
+    public List<ExpenseApprovalRouteOption> findApprovalRouteNames() {
+        List<ExpenseApprovalRouteOption> options = new ArrayList<>(expenseCategoryRepository.findApprovalRouteNames());
+        boolean hasUnconfigured = options.removeIf(option -> option.approvalRouteName() == null
+                || StringUtils.containsOnly(option.approvalRouteName(), ' '));
+        if (hasUnconfigured) {
+            options.add(new ExpenseApprovalRouteOption("未设置", null));
+        }
+        return options;
+    }
+
+    @Override
     @Transactional
     public ExpenseCategory save(ExpenseCategory expenseCategory) {
         validateBeforeSave(expenseCategory);
+        boolean approvalRouteProvided = expenseCategory.getApprovalRouteCode() != null
+                || expenseCategory.getApprovalRouteName() != null;
+        applyApprovalRoute(expenseCategory);
         if (StringUtils.isBlank(expenseCategory.getId())) {
+            expenseCategory.setId(null);
             if (expenseCategory.getSortNo() <= 0) {
                 expenseCategory.setSortNo(getNextSortNo());
             }
-        } else {
-            ExpenseCategory existing = findById(expenseCategory.getId());
-            if (expenseCategory.getSortNo() <= 0) {
-                expenseCategory.setSortNo(existing.getSortNo());
-            }
+            return expenseCategoryRepository.save(expenseCategory);
         }
-        return expenseCategoryRepository.save(expenseCategory);
+
+        ExpenseCategory existing = findForUpdate(expenseCategory.getId());
+        existing.setCode(expenseCategory.getCode());
+        existing.setName(expenseCategory.getName());
+        existing.setEnabled(expenseCategory.isEnabled());
+        existing.setRemark(expenseCategory.getRemark());
+        if (expenseCategory.getSortNo() > 0) {
+            existing.setSortNo(expenseCategory.getSortNo());
+        }
+        if (approvalRouteProvided) {
+            existing.setApprovalRouteCode(expenseCategory.getApprovalRouteCode());
+            existing.setApprovalRouteName(expenseCategory.getApprovalRouteName());
+        }
+        return existing;
+    }
+
+    private void applyApprovalRoute(ExpenseCategory expenseCategory) {
+        String routeCode = StringUtils.stripToNull(expenseCategory.getApprovalRouteCode());
+        String routeName = StringUtils.stripToNull(expenseCategory.getApprovalRouteName());
+        if ((routeCode == null) != (routeName == null)) {
+            throw new BusinessException("审批路径编码和名称必须同时填写");
+        }
+        if (StringUtils.length(routeCode) > 64) {
+            throw new BusinessException("审批路径编码不能超过64个字符");
+        }
+        if (StringUtils.length(routeName) > 20) {
+            throw new BusinessException("审批路径名称不能超过20个字符");
+        }
+        expenseCategory.setApprovalRouteCode(routeCode);
+        expenseCategory.setApprovalRouteName(routeName);
     }
 
     @Override
     @Transactional
     public void updateEnabled(String id, boolean enabled) {
-        if (StringUtils.isBlank(id)) {
-            throw new MissingRequiredParameterException("id");
-        }
-        findById(id);
-        expenseCategoryRepository.updateEnabled(id, enabled);
+        findForUpdate(id).setEnabled(enabled);
     }
 
     @Override
@@ -96,9 +133,8 @@ public class ExpenseCategoryServiceImpl implements ExpenseCategoryService {
             if (item.getSortNo() == null || item.getSortNo() <= 0) {
                 throw new BusinessException("排序号必须大于0");
             }
-            ExpenseCategory category = findById(item.getId());
+            ExpenseCategory category = findForUpdate(item.getId());
             category.setSortNo(item.getSortNo());
-            expenseCategoryRepository.save(category);
         }
     }
 
@@ -110,12 +146,16 @@ public class ExpenseCategoryServiceImpl implements ExpenseCategoryService {
     @Override
     @Transactional
     public void delete(String id) {
+        findForUpdate(id).setDeleted(true);
+        log.info("逻辑删除费用分类, id={}", id);
+    }
+
+    private ExpenseCategory findForUpdate(String id) {
         if (StringUtils.isBlank(id)) {
             throw new MissingRequiredParameterException("id");
         }
-        findById(id);
-        expenseCategoryRepository.deleteById(id);
-        log.info("物理删除费用分类, id={}", id);
+        return expenseCategoryRepository.findForUpdate(id)
+                .orElseThrow(() -> new BusinessException("费用分类不存在(id=" + id + ")"));
     }
 
     private static final int CODE_MAX_LENGTH = 64;
@@ -154,6 +194,7 @@ public class ExpenseCategoryServiceImpl implements ExpenseCategoryService {
     private Specification<ExpenseCategory> buildSpecification(ExpenseCategoryRequestForm form) {
         return (root, query, criteriaBuilder) -> {
             List<Predicate> predicates = new ArrayList<>();
+            predicates.add(criteriaBuilder.isFalse(root.get("deleted")));
 
             if (StringUtils.isNotBlank(form.getCode())) {
                 predicates.add(criteriaBuilder.like(root.get("code"), QueryUtil.like(form.getCode())));
@@ -170,6 +211,14 @@ public class ExpenseCategoryServiceImpl implements ExpenseCategoryService {
             }
             if (form.getEnabledFilter() != null) {
                 predicates.add(criteriaBuilder.equal(root.get("enabled"), form.getEnabledFilter()));
+            }
+            if (Boolean.TRUE.equals(form.getApprovalRouteUnconfigured())) {
+                predicates.add(criteriaBuilder.or(
+                        criteriaBuilder.isNull(root.get("approvalRouteName")),
+                        criteriaBuilder.equal(criteriaBuilder.trim(root.get("approvalRouteName")), "")
+                ));
+            } else if (StringUtils.isNotBlank(form.getApprovalRouteName())) {
+                predicates.add(criteriaBuilder.equal(root.get("approvalRouteName"), form.getApprovalRouteName()));
             }
 
             return criteriaBuilder.and(predicates.toArray(new Predicate[0]));

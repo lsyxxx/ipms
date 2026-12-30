@@ -1,6 +1,7 @@
 package com.abt.wf.listener;
 
 import com.abt.wf.config.Constants;
+import com.abt.wf.model.WorkflowCopyType;
 import com.abt.wf.entity.PayVoucher;
 import com.abt.wf.service.PayVoucherService;
 import lombok.AllArgsConstructor;
@@ -19,6 +20,7 @@ import java.time.LocalDateTime;
 @Slf4j
 @AllArgsConstructor
 public class PayVoucherProcessEndListener implements ExecutionListener {
+    private final WorkflowCopyEventPublisher copyEvents;
     private final PayVoucherService payVoucherService;
 
     @Override
@@ -45,6 +47,7 @@ public class PayVoucherProcessEndListener implements ExecutionListener {
                     && revoke == null) {
                 payVoucherService.writeCreditBook(payVoucher);
             }
+            copyEvents.publish(WorkflowCopyType.PAY, execution, entityId, payVoucher);
 
         }
     }

@@ -1,6 +1,7 @@
 package com.abt.wf.listener;
 
 import com.abt.wf.config.Constants;
+import com.abt.wf.model.WorkflowCopyType;
 import com.abt.wf.entity.InvoiceOffset;
 import com.abt.wf.service.InvoiceOffsetService;
 import lombok.AllArgsConstructor;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @AllArgsConstructor
 public class InvoiceOffsetProcessEndListener implements ExecutionListener {
+    private final WorkflowCopyEventPublisher copyEvents;
     private final InvoiceOffsetService invoiceOffsetService;
 
     @Override
@@ -36,6 +38,7 @@ public class InvoiceOffsetProcessEndListener implements ExecutionListener {
             }
             invoiceOffset.setProcessEnd();
             invoiceOffsetService.saveEntity(invoiceOffset);
+            copyEvents.publish(WorkflowCopyType.OFFSET, execution, entityId, invoiceOffset);
         }
     }
 }

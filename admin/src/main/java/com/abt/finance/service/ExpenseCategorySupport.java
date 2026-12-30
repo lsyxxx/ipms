@@ -1,5 +1,6 @@
 package com.abt.finance.service;
 
+import com.abt.finance.entity.ExpenseCategory;
 import com.abt.finance.model.WithExpenseCategory;
 
 /**
@@ -14,4 +15,7 @@ public interface ExpenseCategorySupport {
      * @param categoryId 费用分类主数据 id（Transient 入参）
      */
     void fillAndValidate(WithExpenseCategory target, String categoryId);
+
+    /** 根据所选主数据 ID 填充快照，并返回供审批分流使用的主数据。 */
+    ExpenseCategory fillForApproval(WithExpenseCategory target, String categoryId);
 }

@@ -134,6 +134,27 @@ sl:
     autocheck: 2
 
 # --- workflow urls
+wechat:
+  official-account:
+    mini-program-app-id: ${WECHAT_OA_NOTIFICATION_MINI_PROGRAM_APP_ID:wx68f8ebe4a6d2b0b3}
+    mini-program-app-secret: ${WECHAT_MINI_PROGRAM_APP_SECRET:8238973e93596f0f8781cd1feb52993c}
+    app-id: ${WECHAT_OFFICIAL_ACCOUNT_APP_ID:wx44f74faff2c76920}
+    app-secret: ${WECHAT_OFFICIAL_ACCOUNT_APP_SECRET:}
+    callback-token: ${WECHAT_OFFICIAL_ACCOUNT_CALLBACK_TOKEN:57a1418886b64ab4b6e166a833cd567c}
+    encoding-aes-key: ${WECHAT_OFFICIAL_ACCOUNT_ENCODING_AES_KEY:d91CtbLicSvfZKEPNfphWwffEFAkK5KMy5QcVxCKsYC}
+    notification:
+      enabled: ${WECHAT_OA_NOTIFICATION_ENABLED:true}
+      test-enabled: ${WECHAT_OA_NOTIFICATION_TEST_ENABLED:false}
+      mini-program-app-id: ${WECHAT_OA_NOTIFICATION_MINI_PROGRAM_APP_ID:wx68f8ebe4a6d2b0b3}
+      todo: &oaWorkflowTemplate
+        id: ${WECHAT_OA_WORKFLOW_TEMPLATE_ID:s2_7ddsR1kEISqGRGiKynf52KXIDDq-2xwAT6d6VPJA}
+        fields:
+          thing7: PROCESS_NAME
+          thing8: APPLICANT_NAME
+          thing18: APPROVAL_SUBJECT
+          thing9: APPROVAL_TYPE
+      copy: *oaWorkflowTemplate
+
 wf:
   rbs:
     url:

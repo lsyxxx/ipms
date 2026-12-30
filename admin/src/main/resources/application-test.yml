@@ -1,51 +1,62 @@
+# --- prod server test environment ----
+
 # --------- environment
 server:
-  port: 8081
+  port: 18080
 
 # --------- log
 logging:
   level:
+    root: INFO
     org:
       springframework:
-        data: trace
+        data: INFO
         jdbc:
           core:
-            JdbcTemplate: debug
-        security: TRACE
+            JdbcTemplate: DEBUG
+        security: INFO
+        web: INFO
+        session: INFO
       hibernate:
         orm:
           jdbc:
-            bind: TRACE
+            bind: INFO
         type:
           descriptor:
             sql:
-              BasicBinder: TRACE
+              BasicBinder: INFO
         SQL: DEBUG
+      camunda: INFO
+    org.camunda.bpm.engine.impl.persistence.entity: DEBUG
     com:
-      abt: TRACE
-      camunda: debug
-    sql: trace
-    web: DEBUG
+      abt: INFO
+      camunda: INFO
+    # SQL 通过日志框架输出，保留在 D:/log/web_debug.log，避免 show-sql 重复打印。
+    sql: DEBUG
+    web: INFO
 
 spring:
   # ---- jpa
   jpa:
-    show-sql: true
+    # 本地数据库结构已同步时跳过自动更新；实体结构变更后需执行脚本或临时改为 update。
+    hibernate:
+      ddl-auto: none
+    show-sql: false
     properties:
       hibernate:
         format_sql: true
-
+        
   # --------- datasource
   datasource:
-    url: jdbc:sqlserver://localhost:1433;database=ZJData;trustServerCertificate=true
+    url: jdbc:sqlserver://localhost:1433;database=ZJData_test;trustServerCertificate=true
     driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
     username: sa
-    password: "123456"
-    # password: abt@23328
+#    password: "123456"
+    password: abt@23328
     type: com.zaxxer.hikari.HikariDataSource
     hikari:
       maximum-pool-size: 20
-
+    
   # --------- messages
   messages:
     basename: i18n/message
@@ -62,6 +73,8 @@ camunda:
     database:
       schema-update: true
     auto-deployment-enabled: true
+    # 仅扫描项目流程目录，保留 BPMN 自动部署，避免遍历全部依赖包。
+    deployment-resource-pattern: classpath:/process/*.bpmn
     job-execution:
       enabled: false
 
@@ -72,6 +85,8 @@ com:
       upload:
         save: E:\\upload
         temp: temp-attachments
+      iis:
+        root: E:\\iis_files
 
 # ---------- spring doc/swagger
 springdoc:
@@ -98,15 +113,15 @@ abt:
   agreement:
     pre:
       import:
-        template: templates/pre_agreement_import.xlsx
+        template: template/pre_agreement_import.xlsx
   fw:
     excel:
       output: E:\\fw_atd\\
     export:
       template: E:\\fw_atd\\fieldwork_atd_model2.xlsx
       tempfile:
-        path: E:\\fw_atd\\fw_export.xlsx
-
+        path: E:\\fw_atd\\
+  
   # ------ app
   app:
     bak:
@@ -120,7 +135,7 @@ abt:
       ios:
         url: /05_app_bak/run/ios_apk.apk
       dir: /05_app_bak/run/
-
+  
   # ---- templates
   rbs:
     excel:
@@ -129,11 +144,11 @@ abt:
         template: template/rbs_dtl_template.xlsx
     pur:
       dir: C:\\Users\\Administrator\\Desktop\\temp\\
-
+  
   pay:
     excel:
       template: template/pay_template.xlsx
-
+      
   pur:
     excel:
       template: template/purchase_apply_template.xlsx
@@ -142,14 +157,14 @@ abt:
         template: template/purchase_accept_template.xlsx
     tmp:
       name: purchase.xlsx
-
+      
   trip:
     excel:
       template: template/trip_template.xlsx
-
+      
   temp:
-    dir: C:\\Users\\Administrator\\Desktop\\temp\\
-
+    dir: template/
+  
   # ---- stock
   stock:
     inv:
@@ -163,15 +178,17 @@ abt:
       week:
         template: template/stock_gift_export.xlsx
         path: C:\\Users\\Administrator\\Desktop\\temp\\
-
+    dtl:
+      template: template/stock_dtl_table_export.xlsx
+  
   # ---- signature
   sig:
     dir: F:\\sig\\
-
+    
   # ---- sl check
   sl:
     check: C:\\Users\\Administrator\\Desktop\\
-
+    
   # ---- wf sbct
   wf:
     sbct:

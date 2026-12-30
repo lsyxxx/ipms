@@ -17,6 +17,14 @@ public class ExpenseCategoryRequestForm extends RequestForm {
     private String code;
 
     /**
+     * 审批路径名称（精确匹配）
+     */
+    private String approvalRouteName;
+
+    /** 为 true 时只查询未设置审批路径名称的分类。 */
+    private Boolean approvalRouteUnconfigured;
+
+    /**
      * 是否启用筛选；不传则查询全部（含启用与禁用）
      */
     private Boolean enabledFilter;

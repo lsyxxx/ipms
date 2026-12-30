@@ -84,9 +84,8 @@ public class Reimburse extends WorkflowBase implements ICreditBook, WithInvoice,
     @Column(name="voucher_num", columnDefinition="TINYINT")
     private int voucherNum;
     /**
-     * 报销类型
+     * 报销类型，可选
      */
-    @NotNull
     @Column(name="rbs_type", columnDefinition="VARCHAR(256)")
     private String rbsType;
 

@@ -18,24 +18,24 @@ logging:
       hibernate:
         orm:
           jdbc:
-            bind: TRACE
+            bind: INFO
         type:
           descriptor:
             sql:
-              BasicBinder: TRACE
+              BasicBinder: INFO
         SQL: DEBUG
     com:
       abt: TRACE
-    sql: trace
+    sql: DEBUG
     web: DEBUG
   config: classpath:logback-spring.xml
 
 spring:
   # ------ jpa
   jpa:
-    show-sql: true
+    show-sql: false
     hibernate:
-      ddl-auto: update
+      ddl-auto: none
     properties:
       hibernate:
         format_sql: true

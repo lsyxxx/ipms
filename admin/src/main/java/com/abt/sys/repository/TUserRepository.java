@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface TUserRepository extends JpaRepository<TUser, String> {
 
@@ -17,6 +18,8 @@ public interface TUserRepository extends JpaRepository<TUser, String> {
             "WHERE ur.FirstId = u.Id AND ur.[Key] = 'UserRole' " +
             "AND m.Url = '/dakalog/setting' AND m.Status = 0))", nativeQuery = true)
     long countApprovalReminderPermission(String userId);
+
+    Optional<TUser> findByAccount(String account);
 
     TUser findByEmpnum(String empnum);
 

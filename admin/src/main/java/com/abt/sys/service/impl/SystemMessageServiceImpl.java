@@ -3,6 +3,7 @@ package com.abt.sys.service.impl;
 import com.abt.common.util.TimeUtil;
 import com.abt.common.util.TokenUtil;
 import com.abt.sys.model.dto.UserView;
+import com.abt.sys.model.dto.WeChatNotificationEvent;
 import com.abt.sys.model.entity.EmployeeInfo;
 import com.abt.sys.repository.EmployeeRepository;
 import com.abt.sys.repository.TUserRepository;
@@ -14,6 +15,7 @@ import com.abt.sys.model.dto.SystemMessageRequestForm;
 import com.abt.sys.model.entity.SystemMessage;
 import com.abt.sys.repository.SystemMessageRepository;
 import com.abt.sys.service.SystemMessageService;
+import com.abt.sys.service.WeChatNotificationService;
 import jakarta.validation.constraints.NotNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -41,12 +43,15 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     private final SystemMessageRepository systemMessageRepository;
     private final EmployeeRepository employeeRepository;
     private final TUserRepository tUserRepository;
+    private final WeChatNotificationService weChatNotifications;
 
     public SystemMessageServiceImpl(SystemMessageRepository systemMessageRepository,
-                                    EmployeeRepository employeeRepository, TUserRepository tUserRepository) {
+                                    EmployeeRepository employeeRepository, TUserRepository tUserRepository,
+                                    WeChatNotificationService weChatNotifications) {
         this.systemMessageRepository = systemMessageRepository;
         this.employeeRepository = employeeRepository;
         this.tUserRepository = tUserRepository;
+        this.weChatNotifications = weChatNotifications;
     }
 
     /** 批量发送在同一事务中完成，接收人按用户 ID 去重。 */
@@ -85,8 +90,9 @@ public class SystemMessageServiceImpl implements SystemMessageService {
 
 
     @Override
+    @Transactional
     public void sendMessage(SystemMessage message) {
-        systemMessageRepository.save(message);
+        enqueueCopyNotification(systemMessageRepository.save(message));
     }
 
     /**
@@ -95,8 +101,8 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     @Override
     public SystemMessage createDefaultCopyMessage(String toId, String toName, String href, String content, String service) {
         SystemMessage copyMessage = new SystemMessage();
-        copyMessage.setTypeId(SystemConstants.SYSMSG_TYPE_NAME_COPY);
-        copyMessage.setTypeName(SYSMSG_TYPE_ID_COPY);
+        copyMessage.setTypeId(SYSMSG_TYPE_ID_COPY);
+        copyMessage.setTypeName(SystemConstants.SYSMSG_TYPE_NAME_COPY);
         copyMessage.setFromId(SystemConstants.SYSTEM_USER_ID);
         copyMessage.setFromName(SystemConstants.SYSTEM_USER_NAME);
         copyMessage.setToId(toId);
@@ -110,7 +116,7 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     @Override
     public Page<SystemMessage> findUserSystemMessagesAllPageable(SystemMessageRequestForm requestForm) {
         Pageable page = PageRequest.of(requestForm.jpaPage(), requestForm.getLimit(), Sort.by(Sort.Order.desc("priority"), Sort.Order.desc("createTime")));
-        return systemMessageRepository.findAllBy(requestForm.getToId(),
+        return systemMessageRepository.findAllBy(requestForm.getToId(), TokenUtil.getUseridFromAuthToken(),
                 requestForm.buildTypeIds(),
                 requestForm.getToStatus(),
                 TimeUtil.toLocalDateTime(requestForm.getStartDate()),
@@ -122,7 +128,7 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     @Override
     public Page<SystemMessage> findUserCommonMessages(SystemMessageRequestForm requestForm) {
         Pageable page = PageRequest.of(requestForm.jpaPage(), requestForm.getLimit(), Sort.by(Sort.Order.desc("createTime")));
-        return systemMessageRepository.findCommonMessage(requestForm.getToId(),
+        return systemMessageRepository.findCommonMessage(requestForm.getToId(), TokenUtil.getUseridFromAuthToken(),
                 requestForm.buildTypeIds(),
                 requestForm.getToStatus(),
                 TimeUtil.toLocalDateTime(requestForm.getStartDate()),
@@ -149,7 +155,7 @@ public class SystemMessageServiceImpl implements SystemMessageService {
         if (StringUtils.isBlank(id)) {
             throw new BusinessException("未传入消息id(" + id + " )");
         }
-        systemMessageRepository.updateReadById(LocalDateTime.now(), id);
+        systemMessageRepository.updateReadById(LocalDateTime.now(), id, TokenUtil.getUseridFromAuthToken());
     }
 
     @Override
@@ -189,8 +195,15 @@ public class SystemMessageServiceImpl implements SystemMessageService {
     }
 
     @Override
+    @Transactional
     public void sendAll(List<SystemMessage> list) {
-        systemMessageRepository.saveAll(list);
+        systemMessageRepository.saveAll(list).forEach(this::enqueueCopyNotification);
     }
 
+    private void enqueueCopyNotification(SystemMessage message) {
+        if (SYSMSG_TYPE_ID_COPY.equals(message.getTypeId())) {
+            weChatNotifications.enqueue(new WeChatNotificationEvent(WeChatNotificationEvent.Kind.COPY, message.getId(),
+                    "COPY:" + message.getId(), message.getToId(), message.getService(), null, null, message.getEntityId()));
+        }
+    }
 }

@@ -9,7 +9,9 @@
 - 编号规则：字符串类型，用户手动录入，不可重复
 - 名称规则：分类名称全局唯一，不可重复
 - 排序规则：新增时按录入顺序自动递增 `sortNo`，支持手动批量调整
-- 删除规则：业务人员不可物理删除；管理员通过角色 `JS_FI_EXPENSE_CATEGORY_DEL` 调用物理删除接口
+- 审批路径：多个费用分类可使用同一审批路径编码。流程分支按编码判断，维护页面用路径名称展示和筛选。
+- 删除规则：拥有 `JS_FI_EXPENSE_CATEGORY_DEL` 角色的用户可逻辑删除分类。已删除分类从详情、列表和分页查询中排除。
+- [费用分类配置设计](expense-category-design.md)
 
 ## 数据模型
 
@@ -20,6 +22,8 @@
 | id | String | 否 | 主键，UUID，新增时不传 |
 | code | String | 是 | 分类编号，手动录入，最大 64 字符，唯一 |
 | name | String | 是 | 分类名称，最大 128 字符，唯一 |
+| approvalRouteCode | String | 否 | 审批路径编码，最多 64 个字符。多个分类可共用同一编码，例如 `ROUTE_X`。 |
+| approvalRouteName | String | 否 | 审批路径名称，最多 20 个字符，支持中文，可用于维护页面筛选。 |
 | sortNo | int | 否 | 排序号，新增未传时自动取 `max(sortNo)+1` |
 | enabled | boolean | 否 | 是否启用，默认 `true` |
 | remark | String | 否 | 备注，最大 256 字符 |
@@ -29,6 +33,8 @@
 | updateUserid | String | 否 | 更新人 ID（审计字段，只读） |
 | updateUsername | String | 否 | 更新人姓名（审计字段，只读） |
 | updateDate | String | 否 | 更新时间，格式 `yyyy-MM-dd HH:mm:ss` |
+
+`findById`、`findPage`、`findList` 和 `save` 的响应在路径已配置时返回 `approvalRouteCode` 和 `approvalRouteName`。未配置时省略这两个字段。
 
 ### ExpenseCategoryRequestForm（查询参数）
 
@@ -40,6 +46,8 @@
 | code | String | 否 | 按编号模糊搜索 |
 | name | String | 否 | 按名称模糊搜索 |
 | enabledFilter | Boolean | 否 | 启用状态筛选；**不传则返回全部（含启用与禁用）** |
+| approvalRouteName | String | 否 | 按审批路径名称精确匹配。省略或传空值时不按路径名称筛选。 |
+| approvalRouteUnconfigured | Boolean | 否 | 为 `true` 时筛选未设置路径名称的分类，优先于 `approvalRouteName`。 |
 
 ### ExpenseCategorySortItem（排序调整项）
 
@@ -94,6 +102,8 @@ GET /fi/expenseCategory/findById?id={id}
     "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
     "code": "01",
     "name": "办公费",
+    "approvalRouteCode": "ROUTE_X",
+    "approvalRouteName": "费用审批路径",
     "sortNo": 1,
     "enabled": true,
     "remark": "",
@@ -135,6 +145,8 @@ GET /fi/expenseCategory/findPage?page=1&limit=20&query=办公
         "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
         "code": "01",
         "name": "办公费",
+        "approvalRouteCode": "ROUTE_X",
+        "approvalRouteName": "费用审批路径",
         "sortNo": 1,
         "enabled": true
       }
@@ -185,6 +197,25 @@ GET /fi/expenseCategory/findList?query=差旅
 
 ---
 
+### 审批路径选项
+
+```http
+GET /fi/expenseCategory/approvalRouteNames
+```
+
+`data` 返回审批路径选项数组。选项包含启用和禁用的费用分类，排除已删除的分类。已命名的路径按名称去重并排序，同名有多个编码时返回按数据库排序最小的非空编码。存在路径名称为 `null`、空字符串或仅有空格的分类时，列表末尾增加一个「未设置」选项。
+
+```json
+[
+  {"approvalRouteName": "日常费用", "approvalRouteCode": "DAILY"},
+  {"approvalRouteName": "未设置", "approvalRouteCode": null}
+]
+```
+
+筛选时，已配置路径将 `approvalRouteName` 传给 `findPage` 或 `findList`。选中「未设置」时传 `approvalRouteUnconfigured=true`。
+
+---
+
 ### 4. 新增 / 更新
 
 ```http
@@ -198,6 +229,8 @@ Content-Type: application/json
 {
   "code": "01",
   "name": "办公费",
+  "approvalRouteCode": "ROUTE_X",
+  "approvalRouteName": "费用审批路径",
   "enabled": true,
   "remark": "日常办公用品"
 }
@@ -210,6 +243,8 @@ Content-Type: application/json
   "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
   "code": "01",
   "name": "办公费用",
+  "approvalRouteCode": "ROUTE_X",
+  "approvalRouteName": "费用审批路径",
   "sortNo": 1,
   "enabled": true,
   "remark": "更新备注"
@@ -223,6 +258,8 @@ Content-Type: application/json
 - `code`、`name` 均全局唯一，重复时返回业务异常
 - 新增时未传 `sortNo` 或 `sortNo <= 0`，系统自动分配 `max(sortNo) + 1`，保留录入顺序
 - 更新时若未传有效 `sortNo`，保留原排序号
+- 配置审批路径时，编码和名称须一起填写，服务端去除首尾空白。
+- 新增时可留空。更新时两个字段均未传或均为 `null`，保留原配置。需要清除时，将两个字段都传为 `""`。
 
 **响应示例**
 
@@ -232,6 +269,8 @@ Content-Type: application/json
     "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
     "code": "01",
     "name": "办公费",
+    "approvalRouteCode": "ROUTE_X",
+    "approvalRouteName": "费用审批路径",
     "sortNo": 1,
     "enabled": true
   },
@@ -319,7 +358,7 @@ GET /fi/expenseCategory/sortNo
 
 ---
 
-### 8. 物理删除（管理员）
+### 8. 逻辑删除（管理员）
 
 ```http
 GET /fi/expenseCategory/delete?id={id}
@@ -333,8 +372,8 @@ GET /fi/expenseCategory/delete?id={id}
 
 **说明**
 
-- 物理删除，数据不可恢复
-- 当前阶段仅提供删除接口，不做引用校验；后续若被业务单据引用，需在 service 层补充校验
+- 将分类标记为已删除，保留原记录、分类编码、名称和审批路径。编码和名称继续占用原有唯一值。
+- 删除后，分页和列表会排除该分类。详情、编辑、启停、排序或再次删除该 ID 时返回“费用分类不存在”。已有单据继续显示自己的分类快照。
 
 **响应示例**
 
@@ -365,12 +404,15 @@ GET /fi/expenseCategory/delete?id={id}
 | 分类编号不能超过64个字符 | 保存时 `code` 超长 |
 | 分类名称不能超过128个字符 | 保存时 `name` 超长 |
 | 备注不能超过256个字符 | 保存时 `remark` 超长 |
+| 审批路径编码不能超过64个字符 | 保存时 `approvalRouteCode` 超长 |
+| 审批路径名称不能超过20个字符 | 保存时 `approvalRouteName` 超长 |
+| 审批路径编码和名称必须同时填写 | 只填写了审批路径编码或名称 |
 | 费用分类不存在 | 查询/更新/删除时 ID 无效 |
 | 分类编号不能为空 | 保存校验失败 |
 | 分类名称不能为空 | 保存校验失败 |
 | 排序列表不能为空 | 批量排序时提交空数组 |
 | 费用分类已禁用 | 业务单据保存时所选分类 `enabled=false` |
-| Access Denied | 无物理删除权限 |
+| Access Denied | 无逻辑删除权限 |
 
 ---
 
@@ -379,6 +421,8 @@ GET /fi/expenseCategory/delete?id={id}
 脚本路径：`sql/fi_expense_category.sql`
 
 执行前请确认目标库为 SQL Server 2014 及以上兼容环境。
+
+已有费用分类主数据的数据库，在部署新版后端前执行 `sql/fi_expense_category_approval_routes.sql`。该脚本补齐 `approval_route_code`（`NVARCHAR(64)`）、`approval_route_name`（`NVARCHAR(20)`）和 `deleted_`（`BIT NOT NULL`，默认 `0`）。分类编码和名称核对通过后，脚本会为纳入映射且尚未配置路径的未删除分类填入初始值。核对失败时保留已新增的字段，整批路径数据保持原值。
 
 ---
 
@@ -392,6 +436,7 @@ GET /fi/expenseCategory/delete?id={id}
 2. 再执行导入脚本；按 `code_` 幂等，已存在编号则跳过
 3. `sortNo` 按 Excel 行序从 1 到 33
 4. 默认 `enabled = 1`
+5. 执行 `sql/fi_expense_category_approval_routes.sql` 配置审批路径。
 
 ---
 
@@ -417,14 +462,16 @@ GET /fi/expenseCategory/delete?id={id}
 
 | 字段 | 类型 | 持久化 | 说明 |
 |------|------|--------|------|
-| expenseCategoryId | String | 否 | 提交时传主数据 id；后端查主数据并写入快照 |
+| expenseCategoryId | String | 否 | 用于查找主数据。新版款项支付由财务总监在通过审批时传入 |
 | expenseCategoryCode | String | 是 | 快照编号，保存后只读展示 |
 | expenseCategoryName | String | 是 | 快照名称，保存后只读展示 |
 
 ### 保存校验规则
 
-- **选填**：未传 `expenseCategoryId` 时不修改已有快照
-- 传了 `expenseCategoryId`：主数据必须存在且 `enabled=true`；后端以主数据为准覆盖 `code/name` 快照
+- 通用保存规则下，未传 `expenseCategoryId` 时保留已有快照。款项支付的分类解析规则见下节。
+- 传了 `expenseCategoryId`：主数据必须存在、未删除且 `enabled=true`，后端以主数据为准覆盖 `code/name` 快照。
+
+`POST /wf/rbs/apply` 的报销类型 `rbsType` 为选填，传入时照常保存。`POST /wf/pay/apply` 可直接提交，无需提供报销类型。两类单据均使用 `expenseCategoryId` 表示费用分类。款项支付的申请人无需填写费用分类。
 
 ### 业务单据请求示例（费用报销 apply/save）
 
@@ -457,6 +504,40 @@ GET /fi/expenseCategory/delete?id={id}
 3. 执行 ALTER TABLE 增加 `exp_cat_code`、`exp_cat_name` 两列
 4. 在 `saveEntity` 前调用 `expenseCategorySupport.fillAndValidate(entity, entity.getExpenseCategoryId())`
 5. 前端下拉数据来自 `/fi/expenseCategory/findList?enabledFilter=true`
+
+---
+
+## 款项支付流程接口
+
+沿用现有三个 `POST` 接口和统一返回结构。新增行为集中在已有字段 `expenseCategoryId` 的使用时机与校验规则。
+
+| 接口 | 费用分类行为 | 成功响应的 `data` |
+| --- | --- | --- |
+| `/wf/pay/preview` | 返回截至财务总监的审批节点。继续传入必填字段 `company`、`payAmount`。 | 审批节点列表 |
+| `/wf/pay/apply` | 提交申请后，费用分类留待财务总监选择。 | 支付单对象 |
+| `/wf/pay/approve` | 新版流程在财务总监节点通过审批时，`expenseCategoryId` 必填。 | `审批成功` |
+
+预览和提交会忽略请求中的费用分类。财务总监通过审批时，后端按本次选择的分类 ID 读取有效主数据，保存分类编号和名称快照，并设置审批路径。其他节点、拒绝操作及旧流程版本继续使用原有审批规则。`expenseApprovalRoute` 是后端设置的流程变量。
+
+财务总监可在通过审批时提交以下字段。
+
+```json
+{
+  "id": "<支付单 ID>",
+  "decision": "pass",
+  "expenseCategoryId": "<费用分类主数据 ID>"
+}
+```
+
+| 业务提示 | 触发条件 |
+| --- | --- |
+| 请在财务审批时确认费用分类 | 新版流程的财务总监通过审批时，未提交分类 ID |
+| 费用分类不存在 | 所选分类 ID 无法对应未删除的主数据 |
+| 费用分类已禁用 | 已解析的分类被禁用 |
+| 费用分类未配置审批路径 | 分类的路径编码为空 |
+| 费用分类的审批路径不适用于款项支付 | 路径编码不在款项支付支持的五种路径内 |
+
+[款项支付审批路径和部署说明](expense-category-design.md#款项支付审批流程)
 
 ---
 
